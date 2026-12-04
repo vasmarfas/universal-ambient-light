@@ -207,8 +207,10 @@ class ScreenEncoder(
 
     @Throws(MediaCodec.CodecException::class)
     private fun init() {
+        // THREAD_PRIORITY_DISPLAY avoids Android's SCHED_SP_BACKGROUND 40ms TimerSlackHigh,
+        // which otherwise stretches 16ms (60fps) postDelayed() sleeps to ~55ms (~18fps).
         val captureThread =
-            HandlerThread(TAG, android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            HandlerThread(TAG, android.os.Process.THREAD_PRIORITY_DISPLAY)
         mCaptureThread = captureThread
         captureThread.start()
         val looper = captureThread.looper
