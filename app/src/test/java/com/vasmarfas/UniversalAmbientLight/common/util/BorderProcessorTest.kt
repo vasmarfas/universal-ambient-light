@@ -250,6 +250,45 @@ class BorderProcessorTest {
         assertNull(processor.currentBorder)
     }
 
+    @Test
+    fun `odd-height cinema letterbox rounds up so cropped edge has no leftover black row`() {
+        val w = 128
+        val h = 72
+        val bar = 9 // 2.39:1 cinema bar at 128x72; band = 72/32 = 2
+        val frame = ByteArray(w * h * 3)
+        for (y in 0 until h) {
+            val v = if (y < bar || y >= h - bar) 0 else LIT
+            for (x in 0 until w) {
+                val off = (y * w + x) * 3
+                frame[off] = v.toByte()
+                frame[off + 1] = v.toByte()
+                frame[off + 2] = v.toByte()
+            }
+        }
+        val processor = BorderProcessor(initialStabilityDetections = 1)
+        processor.parseBorderRgb(frame, w, h)
+        processor.parseBorderRgb(frame, w, h)
+        assertEquals(BorderRect(10, 0, 10, 0), processor.currentBorder)
+        val cropped = processor.applyKnownBorderCrop(frame, w, h)
+        assertEquals(LIT, cropped.rgb[0].toInt() and 0xff)
+        assertEquals(LIT, cropped.rgb[(cropped.height - 1) * cropped.width * 3].toInt() and 0xff)
+    }
+
+    @Test
+    fun `steady top and bottom letterbox locks even when side edges fluctuate`() {
+        val processor = BorderProcessor(initialStabilityDetections = 3)
+        // Left edge alternates between 0, 8, and 16 dark columns across 4 checks while top/bottom stay 16
+        val leftBars = intArrayOf(0, 8, 16, 0)
+        for (lb in leftBars) {
+            val f = frame { x, y -> if (y < BAR || y >= SIZE - BAR || x < lb) 0 else LIT }
+            processor.parseBorderRgb(f, SIZE, SIZE)
+        }
+        val border = processor.currentBorder
+        assertNotNull(border)
+        assertEquals(16, border!!.top)
+        assertEquals(16, border.bottom)
+    }
+
     private fun detectedLetterbox(): BorderProcessor {
         val processor = BorderProcessor(initialStabilityDetections = 1)
         val frame = letterbox()

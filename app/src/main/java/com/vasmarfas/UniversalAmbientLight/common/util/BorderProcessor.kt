@@ -39,38 +39,64 @@ class BorderProcessor(
     @Volatile
     var ignoreSubtitles: Boolean = false
 
-    private var mPreviousBorder: BorderRect? = null
+    private class EdgeTracker {
+        var previous: Int? = null
+        var current: Int = -1
+        var consistent: Int = 0
+
+        fun update(value: Int, needed: Int) {
+            val prev = previous
+            if (prev == null) {
+                previous = value
+                consistent = 1
+                return
+            }
+            if (prev == value) {
+                consistent++
+                if (consistent >= needed) {
+                    current = value
+                }
+            } else {
+                previous = value
+                consistent = 1
+            }
+        }
+
+        fun reset() {
+            previous = null
+            current = -1
+            consistent = 0
+        }
+    }
+
+    private val mTopTracker = EdgeTracker()
+    private val mRightTracker = EdgeTracker()
+    private val mBottomTracker = EdgeTracker()
+    private val mLeftTracker = EdgeTracker()
     var currentBorder: BorderRect? = null
         private set
-    private var mConsistentDetections = 0
     private var mDetectCounter = 0
 
     /** Переиспользуемый буфер под результат обрезки. */
     private var mCropBuffer: ByteArray? = null
 
     private fun checkNewBorder(newBorder: BorderRect) {
-        val previous = mPreviousBorder
-        if (previous == null) {
-            // Первый цикл: только запоминаем базовое значение. Включение проходит ту же
-            // проверку на стабильность, что и выключение, — оба перехода получаются плавными,
-            // без рывка на самом первом замере (резкая смена размеров ломает дальнейший
-            // конвейер обработки).
-            mPreviousBorder = newBorder
-            mConsistentDetections = 1
-            return
-        }
-        if (previous == newBorder) {
-            mConsistentDetections++
-            val needed = stabilityDetections.coerceAtLeast(1)
-            if (mConsistentDetections < needed) return
-            // Устойчивый результат. «Полос нет» (isKnown=false) — тоже нормальное устойчивое
-            // состояние: letterbox пропал, значит снимаем обрезку.
-            val desired: BorderRect? = if (newBorder.isKnown) newBorder else null
-            if (currentBorder != desired) currentBorder = desired
-        } else {
-            mPreviousBorder = newBorder
-            mConsistentDetections = 1
-        }
+        val needed = stabilityDetections.coerceAtLeast(1)
+        mTopTracker.update(newBorder.top, needed)
+        mRightTracker.update(newBorder.right, needed)
+        mBottomTracker.update(newBorder.bottom, needed)
+        mLeftTracker.update(newBorder.left, needed)
+
+        val merged = BorderRect(
+            mTopTracker.current,
+            mRightTracker.current,
+            mBottomTracker.current,
+            mLeftTracker.current,
+        )
+        // Устойчивый результат. «Полос нет» (isKnown=false) — тоже нормальное устойчивое
+        // состояние: letterbox пропал, значит снимаем обрезку.
+        val desired: BorderRect? = if (merged.isKnown) merged else null
+        if (currentBorder != desired) currentBorder = desired
     }
 
     /** Путь для плоского RGB (3 байта на пиксель, построчно). */
@@ -146,8 +172,10 @@ class BorderProcessor(
         if (!options.borderDetectionEnabled) {
             mDetectCounter = 0
             currentBorder = null
-            mPreviousBorder = null
-            mConsistentDetections = 0
+            mTopTracker.reset()
+            mRightTracker.reset()
+            mBottomTracker.reset()
+            mLeftTracker.reset()
             return CropResult(rgb, width, height)
         }
         blackThreshold = options.borderThreshold
@@ -224,7 +252,10 @@ class BorderProcessor(
     private fun quantize(value: Int, frameSize: Int): Int {
         if (value <= 0) return value  // preserve -1 (unknown) as-is; 0 stays 0
         val band = maxOf(1, frameSize / 32)
-        return (value / band) * band
+        // Snap single-pixel noise (< band) to 0, otherwise round UP to the next band so
+        // the cropped frame never retains a leftover black-bar row at the edge.
+        if (value < band) return 0
+        return ((value + band - 1) / band) * band
     }
 
     /** Строка считается «чёрной», если чёрными оказались не менее [BLACK_FRACTION] проб. */

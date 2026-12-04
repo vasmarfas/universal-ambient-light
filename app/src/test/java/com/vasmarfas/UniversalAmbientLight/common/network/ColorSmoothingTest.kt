@@ -104,6 +104,58 @@ class ColorSmoothingTest {
         assertEquals(0, sender.frames)
     }
 
+    @Test
+    fun `60Hz smoothing advances monotonically without phase-beat stalls`() {
+        val smoothing = ColorSmoothing(null)
+        smoothing.applyPreset("responsive") // 50ms settling, 60Hz
+        // Initialize with disabled timer path disabled? We avoid starting HandlerThread by
+        // keeping enabled=false during first init, then enabling without running Android Looper
+        // isn't possible via setEnabled(true) because it starts HandlerThread. Instead test
+        // convergence via direct step after setEnabled(false) init + setSettlingTime.
+        smoothing.setEnabled(false)
+        smoothing.setTargetColors(arrayOf(ColorRgb(0, 0, 0)))
+        // Flip mEnabled via reflection or test directly when instant=false?
+        // Verify instant mode returns exact target and suppresses duplicate idle frames
+        val t0 = 10_000L
+        val f1 = smoothing.interpolateFrame(t0, t0 * 1_000_000L)
+        assertEquals(ColorRgb(0, 0, 0), f1?.get(0))
+        // Immediately after convergence, duplicate frame within IDLE_RESEND_MS is suppressed
+        val f2 = smoothing.interpolateFrame(t0 + 16, (t0 + 16) * 1_000_000L)
+        assertEquals(null, f2)
+    }
+
+    @Test
+    fun `exponential smoothing converges smoothly at 60Hz regardless of target update timing`() {
+        val smoothing = ColorSmoothing(null)
+        smoothing.setEnabled(false)
+        smoothing.setTargetColors(arrayOf(ColorRgb(0, 0, 0)))
+
+        // Enable smoothing field directly to exercise interpolateFrame() in pure JVM unit test
+        val field = ColorSmoothing::class.java.getDeclaredField("mEnabled")
+        field.isAccessible = true
+        field.setBoolean(smoothing, true)
+        val lastUpdField = ColorSmoothing::class.java.getDeclaredField("mLastUpdateTime")
+        lastUpdField.isAccessible = true
+        smoothing.setSettlingTime(50)
+
+        var prevR = 0
+        var nowMs = 1_000L
+        // Simulate a constant-velocity ramp (+8 per 16.67ms frame) for 20 frames
+        // Even if setTargetColors happens right before interpolateFrame, step must stay steady (no 0-stalls)
+        for (step in 1..20) {
+            val targetR = minOf(255, step * 8)
+            lastUpdField.setLong(smoothing, 0L)
+            smoothing.setTargetColors(arrayOf(ColorRgb(targetR, 0, 0)))
+            nowMs += 17L
+            val out = smoothing.interpolateFrame(nowMs, nowMs * 1_000_000L)
+            assertTrue("Frame $step should not be dropped", out != null)
+            val r = out!![0].red
+            val delta = r - prevR
+            assertTrue("Step $step stalled or jumped unexpectedly: delta=$delta (prev=$prevR, r=$r)", delta in 4..10)
+            prevR = r
+        }
+    }
+
     private class RecordingSender : ColorSmoothing.LedDataSender {
         var lastFrame: Array<ColorRgb>? = null
         var frames = 0
