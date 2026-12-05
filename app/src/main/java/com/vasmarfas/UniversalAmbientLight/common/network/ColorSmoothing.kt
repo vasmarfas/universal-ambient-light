@@ -190,7 +190,7 @@ class ColorSmoothing(private val mDataSender: LedDataSender?) {
         val dtMs = if (mLastStepNs == 0L) {
             1000.0 / mUpdateFrequencyHz.coerceAtLeast(1)
         } else {
-            ((nowNs - mLastStepNs) / 1_000_000.0).coerceIn(0.5, 250.0)
+            ((nowNs - mLastStepNs) / 1_000_000.0).coerceAtLeast(0.0)
         }
         mLastStepNs = nowNs
 

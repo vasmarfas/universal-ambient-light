@@ -1,6 +1,7 @@
 package com.vasmarfas.UniversalAmbientLight.common.util
 
 import java.nio.ByteBuffer
+import kotlin.math.abs
 
 /**
  * Определяет чёрные полосы отдельно сверху, справа, снизу и слева, поэтому
@@ -40,30 +41,37 @@ class BorderProcessor(
     var ignoreSubtitles: Boolean = false
 
     private class EdgeTracker {
-        var previous: Int? = null
+        var anchor: Int? = null
+        var candidateMax: Int = -1
         var current: Int = -1
         var consistent: Int = 0
 
-        fun update(value: Int, needed: Int) {
-            val prev = previous
+        fun update(value: Int, needed: Int, tolerance: Int) {
+            val prev = anchor
             if (prev == null) {
-                previous = value
+                anchor = value
+                candidateMax = value
                 consistent = 1
                 return
             }
-            if (prev == value) {
+            val matches = (prev == value) ||
+                (prev > 0 && value > 0 && abs(value - prev) <= tolerance)
+            if (matches) {
+                if (value > candidateMax) candidateMax = value
                 consistent++
                 if (consistent >= needed) {
-                    current = value
+                    current = candidateMax
                 }
             } else {
-                previous = value
+                anchor = value
+                candidateMax = value
                 consistent = 1
             }
         }
 
         fun reset() {
-            previous = null
+            anchor = null
+            candidateMax = -1
             current = -1
             consistent = 0
         }
@@ -80,12 +88,12 @@ class BorderProcessor(
     /** Переиспользуемый буфер под результат обрезки. */
     private var mCropBuffer: ByteArray? = null
 
-    private fun checkNewBorder(newBorder: BorderRect) {
+    private fun checkNewBorder(newBorder: BorderRect, verticalTolerance: Int, horizontalTolerance: Int) {
         val needed = stabilityDetections.coerceAtLeast(1)
-        mTopTracker.update(newBorder.top, needed)
-        mRightTracker.update(newBorder.right, needed)
-        mBottomTracker.update(newBorder.bottom, needed)
-        mLeftTracker.update(newBorder.left, needed)
+        mTopTracker.update(newBorder.top, needed, verticalTolerance)
+        mRightTracker.update(newBorder.right, needed, horizontalTolerance)
+        mBottomTracker.update(newBorder.bottom, needed, verticalTolerance)
+        mLeftTracker.update(newBorder.left, needed, horizontalTolerance)
 
         val merged = BorderRect(
             mTopTracker.current,
@@ -103,12 +111,16 @@ class BorderProcessor(
     fun parseBorderRgb(rgb: ByteArray, width: Int, height: Int) {
         val border = findBorderRgb(rgb, width, height)
         if (ignoreSubtitles && border.top < 0 && currentBorder != null) return
-        checkNewBorder(border)
+        checkNewBorder(border, edgeTolerance(height), edgeTolerance(width))
     }
 
     /** Путь для ImageReader из MediaProjection (буфер RGBA со stride). */
     fun parseBorder(buffer: ByteBuffer, width: Int, height: Int, rowStride: Int, pixelStride: Int) {
-        checkNewBorder(findBorderRgba(buffer, width, height, rowStride, pixelStride))
+        checkNewBorder(
+            findBorderRgba(buffer, width, height, rowStride, pixelStride),
+            edgeTolerance(height),
+            edgeTolerance(width),
+        )
     }
 
     fun applyBorderCrop(rgb: ByteArray, width: Int, height: Int): CropResult {
@@ -236,26 +248,22 @@ class BorderProcessor(
             }
         }
 
-        // Округляем каждую границу до полос примерно по 3%, чтобы дрожание в один пиксель
-        // не ломало равенство BorderRect между соседними замерами. Без этого на контенте
-        // без полос один случайный тёмный пиксель давал BorderRect(1,0,0,0) в одном кадре
-        // и BorderRect(0,1,0,0) в следующем → mConsistentDetections никогда не доходил
-        // до stabilityDetections.
+        // Отсекаем одиночный тёмный пиксель (< ~3% кадра) на полноэкранном контенте;
+        // мелкие колебания самой полосы (например, 8↔9 px на 128×72) гасит допуск EdgeTracker,
+        // сохраняя максимум, чтобы на краю обрезанного кадра не оставалась строка полосы.
         return BorderRect(
-            quantize(top, height),
-            quantize(right, width),
-            quantize(bottom, height),
-            quantize(left, width)
+            filterNoise(top, height),
+            filterNoise(right, width),
+            filterNoise(bottom, height),
+            filterNoise(left, width)
         )
     }
 
-    private fun quantize(value: Int, frameSize: Int): Int {
+    private fun edgeTolerance(frameSize: Int): Int = maxOf(1, frameSize / 32)
+
+    private fun filterNoise(value: Int, frameSize: Int): Int {
         if (value <= 0) return value  // preserve -1 (unknown) as-is; 0 stays 0
-        val band = maxOf(1, frameSize / 32)
-        // Snap single-pixel noise (< band) to 0, otherwise round UP to the next band so
-        // the cropped frame never retains a leftover black-bar row at the edge.
-        if (value < band) return 0
-        return ((value + band - 1) / band) * band
+        return if (value < edgeTolerance(frameSize)) 0 else value
     }
 
     /** Строка считается «чёрной», если чёрными оказались не менее [BLACK_FRACTION] проб. */

@@ -251,27 +251,35 @@ class BorderProcessorTest {
     }
 
     @Test
-    fun `odd-height cinema letterbox rounds up so cropped edge has no leftover black row`() {
+    fun `odd-height cinema letterbox leaves no leftover black row`() {
         val w = 128
         val h = 72
-        val bar = 9 // 2.39:1 cinema bar at 128x72; band = 72/32 = 2
-        val frame = ByteArray(w * h * 3)
-        for (y in 0 until h) {
-            val v = if (y < bar || y >= h - bar) 0 else LIT
-            for (x in 0 until w) {
-                val off = (y * w + x) * 3
-                frame[off] = v.toByte()
-                frame[off + 1] = v.toByte()
-                frame[off + 2] = v.toByte()
-            }
-        }
+        val frame = rectLetterbox(w, h, bar = 9)
         val processor = BorderProcessor(initialStabilityDetections = 1)
         processor.parseBorderRgb(frame, w, h)
         processor.parseBorderRgb(frame, w, h)
-        assertEquals(BorderRect(10, 0, 10, 0), processor.currentBorder)
+        assertEquals(BorderRect(9, 0, 9, 0), processor.currentBorder)
         val cropped = processor.applyKnownBorderCrop(frame, w, h)
         assertEquals(LIT, cropped.rgb[0].toInt() and 0xff)
         assertEquals(LIT, cropped.rgb[(cropped.height - 1) * cropped.width * 3].toInt() and 0xff)
+    }
+
+    @Test
+    fun `bars alternating between 8 and 9 px on 128x72 lock stably without residual black row`() {
+        val w = 128
+        val h = 72
+        val bar8 = rectLetterbox(w, h, bar = 8)
+        val bar9 = rectLetterbox(w, h, bar = 9)
+        val processor = BorderProcessor(initialStabilityDetections = 3)
+        processor.parseBorderRgb(bar8, w, h)
+        processor.parseBorderRgb(bar9, w, h)
+        processor.parseBorderRgb(bar8, w, h)
+        assertEquals(BorderRect(9, 0, 9, 0), processor.currentBorder)
+        // Stays locked on subsequent alternating frames and neither frame retains a black edge row
+        processor.parseBorderRgb(bar9, w, h)
+        assertEquals(BorderRect(9, 0, 9, 0), processor.currentBorder)
+        assertEquals(LIT, processor.applyKnownBorderCrop(bar8, w, h).rgb[0].toInt() and 0xff)
+        assertEquals(LIT, processor.applyKnownBorderCrop(bar9, w, h).rgb[0].toInt() and 0xff)
     }
 
     @Test
@@ -287,6 +295,20 @@ class BorderProcessorTest {
         assertNotNull(border)
         assertEquals(16, border!!.top)
         assertEquals(16, border.bottom)
+    }
+
+    private fun rectLetterbox(w: Int, h: Int, bar: Int): ByteArray {
+        val frame = ByteArray(w * h * 3)
+        for (y in 0 until h) {
+            val v = if (y < bar || y >= h - bar) 0 else LIT
+            for (x in 0 until w) {
+                val off = (y * w + x) * 3
+                frame[off] = v.toByte()
+                frame[off + 1] = v.toByte()
+                frame[off + 2] = v.toByte()
+            }
+        }
+        return frame
     }
 
     private fun detectedLetterbox(): BorderProcessor {

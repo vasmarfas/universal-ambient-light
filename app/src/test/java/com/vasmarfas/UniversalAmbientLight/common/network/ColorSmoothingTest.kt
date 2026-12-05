@@ -3,6 +3,8 @@ package com.vasmarfas.UniversalAmbientLight.common.network
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -105,55 +107,94 @@ class ColorSmoothingTest {
     }
 
     @Test
-    fun `60Hz smoothing advances monotonically without phase-beat stalls`() {
+    fun `converged frame suppresses duplicate sends until idle resend interval`() {
         val smoothing = ColorSmoothing(null)
-        smoothing.applyPreset("responsive") // 50ms settling, 60Hz
-        // Initialize with disabled timer path disabled? We avoid starting HandlerThread by
-        // keeping enabled=false during first init, then enabling without running Android Looper
-        // isn't possible via setEnabled(true) because it starts HandlerThread. Instead test
-        // convergence via direct step after setEnabled(false) init + setSettlingTime.
         smoothing.setEnabled(false)
         smoothing.setTargetColors(arrayOf(ColorRgb(0, 0, 0)))
-        // Flip mEnabled via reflection or test directly when instant=false?
-        // Verify instant mode returns exact target and suppresses duplicate idle frames
+
         val t0 = 10_000L
         val f1 = smoothing.interpolateFrame(t0, t0 * 1_000_000L)
-        assertEquals(ColorRgb(0, 0, 0), f1?.get(0))
-        // Immediately after convergence, duplicate frame within IDLE_RESEND_MS is suppressed
+        assertNotNull(f1)
+        assertEquals(ColorRgb(0, 0, 0), f1!![0])
+
         val f2 = smoothing.interpolateFrame(t0 + 16, (t0 + 16) * 1_000_000L)
-        assertEquals(null, f2)
+        assertNull(f2)
     }
 
     @Test
-    fun `exponential smoothing converges smoothly at 60Hz regardless of target update timing`() {
-        val smoothing = ColorSmoothing(null)
-        smoothing.setEnabled(false)
-        smoothing.setTargetColors(arrayOf(ColorRgb(0, 0, 0)))
+    fun `1Hz throttled smoothing accounts for full elapsed second`() {
+        val smoothing = newEnabledSmoothing(settlingTimeMs = 1000, updateFrequencyHz = 1)
+        val t0 = 1_000L
+        // Establish initial tick timestamp at 0
+        smoothing.interpolateFrame(t0, t0 * 1_000_000L)
 
-        // Enable smoothing field directly to exercise interpolateFrame() in pure JVM unit test
-        val field = ColorSmoothing::class.java.getDeclaredField("mEnabled")
-        field.isAccessible = true
-        field.setBoolean(smoothing, true)
-        val lastUpdField = ColorSmoothing::class.java.getDeclaredField("mLastUpdateTime")
-        lastUpdField.isAccessible = true
-        smoothing.setSettlingTime(50)
+        setTargetNow(smoothing, 255)
+        val t1 = t0 + 1_000L
+        val out = smoothing.interpolateFrame(t1, t1 * 1_000_000L)
+        assertNotNull(out)
+        // alpha = 1 - exp(-3 * 1000 / 1000) ≈ 0.95021 -> round(255 * 0.95021) = 242
+        assertEquals(242, out!![0].red)
+    }
 
+    @Test
+    fun `60Hz smoothing is independent of target update offset from the tick`() {
+        // Two instances updated at different real-time offsets before their ticks (1ms vs 15ms)
+        // must produce identical output for the same tick dt.
+        val nearTick = newEnabledSmoothing(settlingTimeMs = 50, updateFrequencyHz = 60)
+        val farFromTick = newEnabledSmoothing(settlingTimeMs = 50, updateFrequencyHz = 60)
+        val t0 = 1_000L
+        nearTick.interpolateFrame(t0, t0 * 1_000_000L)
+        farFromTick.interpolateFrame(t0, t0 * 1_000_000L)
+
+        setTargetNow(farFromTick, 255)
+        Thread.sleep(15)
+        setTargetNow(nearTick, 255)
+        Thread.sleep(1)
+
+        val t1 = t0 + 17L
+        val outNear = nearTick.interpolateFrame(t1, t1 * 1_000_000L)
+        val outFar = farFromTick.interpolateFrame(t1, t1 * 1_000_000L)
+        assertNotNull(outNear)
+        assertNotNull(outFar)
+        assertEquals(outFar!![0].red, outNear!![0].red)
+
+        // Constant-velocity 60Hz ramp with target updates at varying offsets (1ms, 8ms, 15ms)
+        val ramp = newEnabledSmoothing(settlingTimeMs = 50, updateFrequencyHz = 60)
         var prevR = 0
         var nowMs = 1_000L
-        // Simulate a constant-velocity ramp (+8 per 16.67ms frame) for 20 frames
-        // Even if setTargetColors happens right before interpolateFrame, step must stay steady (no 0-stalls)
-        for (step in 1..20) {
+        ramp.interpolateFrame(nowMs, nowMs * 1_000_000L)
+        val offsetsMs = longArrayOf(1L, 8L, 15L)
+        for (step in 1..15) {
             val targetR = minOf(255, step * 8)
-            lastUpdField.setLong(smoothing, 0L)
-            smoothing.setTargetColors(arrayOf(ColorRgb(targetR, 0, 0)))
+            setTargetNow(ramp, targetR)
+            Thread.sleep(offsetsMs[(step - 1) % offsetsMs.size])
             nowMs += 17L
-            val out = smoothing.interpolateFrame(nowMs, nowMs * 1_000_000L)
-            assertTrue("Frame $step should not be dropped", out != null)
+            val out = ramp.interpolateFrame(nowMs, nowMs * 1_000_000L)
+            assertNotNull("Frame $step should not be dropped", out)
             val r = out!![0].red
             val delta = r - prevR
             assertTrue("Step $step stalled or jumped unexpectedly: delta=$delta (prev=$prevR, r=$r)", delta in 4..10)
             prevR = r
         }
+    }
+
+    private fun newEnabledSmoothing(settlingTimeMs: Int, updateFrequencyHz: Int): ColorSmoothing {
+        val smoothing = ColorSmoothing(null)
+        smoothing.setEnabled(false)
+        smoothing.setUpdateFrequency(updateFrequencyHz)
+        smoothing.setSettlingTime(settlingTimeMs)
+        smoothing.setTargetColors(arrayOf(ColorRgb(0, 0, 0)))
+        val enabledField = ColorSmoothing::class.java.getDeclaredField("mEnabled")
+        enabledField.isAccessible = true
+        enabledField.setBoolean(smoothing, true)
+        return smoothing
+    }
+
+    private fun setTargetNow(smoothing: ColorSmoothing, red: Int) {
+        val lastUpdField = ColorSmoothing::class.java.getDeclaredField("mLastUpdateTime")
+        lastUpdField.isAccessible = true
+        lastUpdField.setLong(smoothing, 0L)
+        smoothing.setTargetColors(arrayOf(ColorRgb(red, 0, 0)))
     }
 
     private class RecordingSender : ColorSmoothing.LedDataSender {
