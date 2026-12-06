@@ -283,6 +283,25 @@ class BorderProcessorTest {
     }
 
     @Test
+    fun `a transient deeper reading expires once the smaller crop is stable again`() {
+        val w = 128
+        val h = 72
+        val bar8 = rectLetterbox(w, h, bar = 8)
+        val bar10 = rectLetterbox(w, h, bar = 10)
+        val processor = BorderProcessor(initialStabilityDetections = 3)
+        repeat(3) { processor.parseBorderRgb(bar8, w, h) }
+        assertEquals(BorderRect(8, 0, 8, 0), processor.currentBorder)
+
+        // A single 10 px reading temporarily widens the crop to cover it
+        processor.parseBorderRgb(bar10, w, h)
+        assertEquals(BorderRect(10, 0, 10, 0), processor.currentBorder)
+
+        // Once 3 consecutive 8 px readings arrive, the stale 10 px maximum expires
+        repeat(3) { processor.parseBorderRgb(bar8, w, h) }
+        assertEquals(BorderRect(8, 0, 8, 0), processor.currentBorder)
+    }
+
+    @Test
     fun `steady top and bottom letterbox locks even when side edges fluctuate`() {
         val processor = BorderProcessor(initialStabilityDetections = 3)
         // Left edge alternates between 0, 8, and 16 dark columns across 4 checks while top/bottom stay 16

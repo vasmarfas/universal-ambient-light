@@ -42,38 +42,44 @@ class BorderProcessor(
 
     private class EdgeTracker {
         var anchor: Int? = null
-        var candidateMax: Int = -1
         var current: Int = -1
         var consistent: Int = 0
+        private val recent = ArrayDeque<Int>()
 
         fun update(value: Int, needed: Int, tolerance: Int) {
             val prev = anchor
             if (prev == null) {
                 anchor = value
-                candidateMax = value
+                recent.clear()
+                recent.addLast(value)
                 consistent = 1
                 return
             }
             val matches = (prev == value) ||
                 (prev > 0 && value > 0 && abs(value - prev) <= tolerance)
             if (matches) {
-                if (value > candidateMax) candidateMax = value
                 consistent++
+                recent.addLast(value)
+                while (recent.size > needed) recent.removeFirst()
                 if (consistent >= needed) {
-                    current = candidateMax
+                    current = recent.max()
+                    if (recent.size == needed && recent.all { it == value }) {
+                        anchor = value
+                    }
                 }
             } else {
                 anchor = value
-                candidateMax = value
+                recent.clear()
+                recent.addLast(value)
                 consistent = 1
             }
         }
 
         fun reset() {
             anchor = null
-            candidateMax = -1
             current = -1
             consistent = 0
+            recent.clear()
         }
     }
 

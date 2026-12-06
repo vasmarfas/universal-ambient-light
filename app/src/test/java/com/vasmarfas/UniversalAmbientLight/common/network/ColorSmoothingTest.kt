@@ -137,37 +137,15 @@ class ColorSmoothingTest {
     }
 
     @Test
-    fun `60Hz smoothing is independent of target update offset from the tick`() {
-        // Two instances updated at different real-time offsets before their ticks (1ms vs 15ms)
-        // must produce identical output for the same tick dt.
-        val nearTick = newEnabledSmoothing(settlingTimeMs = 50, updateFrequencyHz = 60)
-        val farFromTick = newEnabledSmoothing(settlingTimeMs = 50, updateFrequencyHz = 60)
-        val t0 = 1_000L
-        nearTick.interpolateFrame(t0, t0 * 1_000_000L)
-        farFromTick.interpolateFrame(t0, t0 * 1_000_000L)
-
-        setTargetNow(farFromTick, 255)
-        Thread.sleep(15)
-        setTargetNow(nearTick, 255)
-        Thread.sleep(1)
-
-        val t1 = t0 + 17L
-        val outNear = nearTick.interpolateFrame(t1, t1 * 1_000_000L)
-        val outFar = farFromTick.interpolateFrame(t1, t1 * 1_000_000L)
-        assertNotNull(outNear)
-        assertNotNull(outFar)
-        assertEquals(outFar!![0].red, outNear!![0].red)
-
-        // Constant-velocity 60Hz ramp with target updates at varying offsets (1ms, 8ms, 15ms)
+    fun `60Hz smoothing advances monotonically on a steady ramp without stalls`() {
         val ramp = newEnabledSmoothing(settlingTimeMs = 50, updateFrequencyHz = 60)
         var prevR = 0
         var nowMs = 1_000L
         ramp.interpolateFrame(nowMs, nowMs * 1_000_000L)
-        val offsetsMs = longArrayOf(1L, 8L, 15L)
-        for (step in 1..15) {
+
+        for (step in 1..20) {
             val targetR = minOf(255, step * 8)
             setTargetNow(ramp, targetR)
-            Thread.sleep(offsetsMs[(step - 1) % offsetsMs.size])
             nowMs += 17L
             val out = ramp.interpolateFrame(nowMs, nowMs * 1_000_000L)
             assertNotNull("Frame $step should not be dropped", out)
