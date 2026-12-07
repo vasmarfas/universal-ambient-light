@@ -41,8 +41,10 @@ class RemoteControlService : Service() {
     private var mServer: RemoteServer? = null
     private var mHostHandler: RemoteHostHandler? = null
     private var mConfig: RemoteHostConfig? = null
+    private val mNsdLock = Any()
     private var mNsdManager: NsdManager? = null
     private var mNsdListener: NsdManager.RegistrationListener? = null
+    private var mNsdStopped = false
     private val mHandler = Handler(Looper.getMainLooper())
 
     @Volatile
@@ -195,7 +197,6 @@ class RemoteControlService : Service() {
     }
 
     private fun registerNsd(config: RemoteHostConfig, port: Int) {
-        val nsd = getSystemService(Context.NSD_SERVICE) as? NsdManager ?: return
         val info = NsdServiceInfo().apply {
             serviceName = config.displayName
             serviceType = RemoteProtocol.SERVICE_TYPE
@@ -215,23 +216,34 @@ class RemoteControlService : Service() {
             override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) {}
             override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
         }
-        try {
-            nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
-            mNsdManager = nsd
-            mNsdListener = listener
-        } catch (e: Exception) {
-            Log.w(TAG, "mDNS registration threw: ${e.message}")
-        }
+        // До Android 12 NsdManager в конструкторе синхронно ждёт системную службу: на Panasonic
+        // с Android 11 главный поток висел в getSystemService до ANR
+        Thread({
+            val nsd = getSystemService(Context.NSD_SERVICE) as? NsdManager ?: return@Thread
+            synchronized(mNsdLock) {
+                if (mNsdStopped) return@Thread
+                try {
+                    nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
+                    mNsdManager = nsd
+                    mNsdListener = listener
+                } catch (e: Exception) {
+                    Log.w(TAG, "mDNS registration threw: ${e.message}")
+                }
+            }
+        }, "nsd-register").start()
     }
 
     private fun unregisterNsd() {
-        val listener = mNsdListener ?: return
-        try {
-            mNsdManager?.unregisterService(listener)
-        } catch (_: Exception) {
-            // Регистрация могла и не состояться — снимать нечего.
+        synchronized(mNsdLock) {
+            mNsdStopped = true
+            val listener = mNsdListener ?: return
+            try {
+                mNsdManager?.unregisterService(listener)
+            } catch (_: Exception) {
+                // Регистрация могла и не состояться, снимать нечего
+            }
+            mNsdListener = null
         }
-        mNsdListener = null
     }
 
     private fun startForegroundCompat(notification: Notification): Boolean {

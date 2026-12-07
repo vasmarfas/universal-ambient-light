@@ -125,14 +125,14 @@ class ColorSmoothingTest {
     fun `1Hz throttled smoothing accounts for full elapsed second`() {
         val smoothing = newEnabledSmoothing(settlingTimeMs = 1000, updateFrequencyHz = 1)
         val t0 = 1_000L
-        // Establish initial tick timestamp at 0
+        // Первый тик задаёт отсчёт времени
         smoothing.interpolateFrame(t0, t0 * 1_000_000L)
 
         setTargetNow(smoothing, 255)
         val t1 = t0 + 1_000L
         val out = smoothing.interpolateFrame(t1, t1 * 1_000_000L)
         assertNotNull(out)
-        // alpha = 1 - exp(-3 * 1000 / 1000) ≈ 0.95021 -> round(255 * 0.95021) = 242
+        // alpha = 1 - exp(-3 * 1000 / 1000), примерно 0.95021, и round(255 * alpha) = 242
         assertEquals(242, out!![0].red)
     }
 

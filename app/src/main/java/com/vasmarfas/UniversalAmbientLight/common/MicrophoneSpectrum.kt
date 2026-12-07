@@ -76,7 +76,13 @@ class MicrophoneSpectrum(sensitivity: Int) : SoundSpectrum {
         }
         mRecord = record
         mRunning = true
-        mThread = Thread({ read(record) }, "music-capture").apply { start() }
+        mThread = Thread({
+            try {
+                read(record)
+            } finally {
+                record.release()
+            }
+        }, "music-capture").apply { start() }
         return true
     }
 
@@ -94,9 +100,10 @@ class MicrophoneSpectrum(sensitivity: Int) : SoundSpectrum {
         } catch (e: IllegalStateException) {
             Log.w(TAG, "AudioRecord.stop failed", e)
         }
+        // release делает поток чтения: отсюда он ждал бы мьютекс висящего read, а на части
+        // прошивок stop() read не отпускает (Changhong, Android 14), и главный поток ловил ANR
         mThread?.join(STOP_TIMEOUT_MS)
         mThread = null
-        record.release()
     }
 
     private fun read(record: AudioRecord) {

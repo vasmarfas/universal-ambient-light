@@ -275,7 +275,7 @@ class BorderProcessorTest {
         processor.parseBorderRgb(bar9, w, h)
         processor.parseBorderRgb(bar8, w, h)
         assertEquals(BorderRect(9, 0, 9, 0), processor.currentBorder)
-        // Stays locked on subsequent alternating frames and neither frame retains a black edge row
+        // Дальше граница держится, и ни у одного из чередующихся кадров не остаётся чёрной строки
         processor.parseBorderRgb(bar9, w, h)
         assertEquals(BorderRect(9, 0, 9, 0), processor.currentBorder)
         assertEquals(LIT, processor.applyKnownBorderCrop(bar8, w, h).rgb[0].toInt() and 0xff)
@@ -292,11 +292,11 @@ class BorderProcessorTest {
         repeat(3) { processor.parseBorderRgb(bar8, w, h) }
         assertEquals(BorderRect(8, 0, 8, 0), processor.currentBorder)
 
-        // A single 10 px reading temporarily widens the crop to cover it
+        // Один замер в 10 px на время расширяет обрезку под себя
         processor.parseBorderRgb(bar10, w, h)
         assertEquals(BorderRect(10, 0, 10, 0), processor.currentBorder)
 
-        // Once 3 consecutive 8 px readings arrive, the stale 10 px maximum expires
+        // После трёх замеров подряд по 8 px старый максимум в 10 px уходит
         repeat(3) { processor.parseBorderRgb(bar8, w, h) }
         assertEquals(BorderRect(8, 0, 8, 0), processor.currentBorder)
     }
@@ -304,7 +304,7 @@ class BorderProcessorTest {
     @Test
     fun `steady top and bottom letterbox locks even when side edges fluctuate`() {
         val processor = BorderProcessor(initialStabilityDetections = 3)
-        // Left edge alternates between 0, 8, and 16 dark columns across 4 checks while top/bottom stay 16
+        // Слева за 4 замера чёрных столбцов то 0, то 8, то 16, сверху и снизу всё время по 16
         val leftBars = intArrayOf(0, 8, 16, 0)
         for (lb in leftBars) {
             val f = frame { x, y -> if (y < BAR || y >= SIZE - BAR || x < lb) 0 else LIT }

@@ -177,10 +177,9 @@ class ColorSmoothing(private val mDataSender: LedDataSender?) {
     }
 
     /**
-     * Frame-rate- and phase-independent exponential smoothing in float space:
-     * alpha = 1 - exp(-3 * dt / settlingTimeMs) reaches ~95% in mSettlingTimeMs,
-     * depends strictly on elapsed dt between smoothing ticks (never on phase offset
-     * from setTargetColors()), and preserves fractional progress between ticks.
+     * Экспоненциальное сглаживание во float: alpha = 1 - exp(-3 * dt / mSettlingTimeMs) проходит
+     * 95% пути за mSettlingTimeMs. Шаг зависит только от времени между тиками, момент прихода
+     * кадра захвата на него не влияет. Дробная часть копится в mCurrentFloat между тиками.
      */
     internal fun interpolateFrame(nowMs: Long, nowNs: Long): Array<ColorRgb>? {
         val targets = mTargetValues ?: return null
@@ -294,7 +293,7 @@ class ColorSmoothing(private val mDataSender: LedDataSender?) {
         if (mRunning) return
 
         mGeneration++
-        // Avoid SCHED_SP_BACKGROUND 40ms TimerSlackHigh so smoothing ticks hit target frequency.
+        // Фоновый приоритет растягивает тики на timer slack 40 мс, см. ScreenEncoder.init
         val thread = HandlerThread("ColorSmoothing", Process.THREAD_PRIORITY_DISPLAY)
         mHandlerThread = thread
         thread.start()
