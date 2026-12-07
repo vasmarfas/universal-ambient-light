@@ -3,6 +3,8 @@ package com.vasmarfas.UniversalAmbientLight.common.network
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -102,6 +104,75 @@ class ColorSmoothingTest {
         smoothing.setEnabled(false)
         smoothing.setTargetColors(null)
         assertEquals(0, sender.frames)
+    }
+
+    @Test
+    fun `converged frame suppresses duplicate sends until idle resend interval`() {
+        val smoothing = ColorSmoothing(null)
+        smoothing.setEnabled(false)
+        smoothing.setTargetColors(arrayOf(ColorRgb(0, 0, 0)))
+
+        val t0 = 10_000L
+        val f1 = smoothing.interpolateFrame(t0, t0 * 1_000_000L)
+        assertNotNull(f1)
+        assertEquals(ColorRgb(0, 0, 0), f1!![0])
+
+        val f2 = smoothing.interpolateFrame(t0 + 16, (t0 + 16) * 1_000_000L)
+        assertNull(f2)
+    }
+
+    @Test
+    fun `1Hz throttled smoothing accounts for full elapsed second`() {
+        val smoothing = newEnabledSmoothing(settlingTimeMs = 1000, updateFrequencyHz = 1)
+        val t0 = 1_000L
+        // Establish initial tick timestamp at 0
+        smoothing.interpolateFrame(t0, t0 * 1_000_000L)
+
+        setTargetNow(smoothing, 255)
+        val t1 = t0 + 1_000L
+        val out = smoothing.interpolateFrame(t1, t1 * 1_000_000L)
+        assertNotNull(out)
+        // alpha = 1 - exp(-3 * 1000 / 1000) ≈ 0.95021 -> round(255 * 0.95021) = 242
+        assertEquals(242, out!![0].red)
+    }
+
+    @Test
+    fun `60Hz smoothing advances monotonically on a steady ramp without stalls`() {
+        val ramp = newEnabledSmoothing(settlingTimeMs = 50, updateFrequencyHz = 60)
+        var prevR = 0
+        var nowMs = 1_000L
+        ramp.interpolateFrame(nowMs, nowMs * 1_000_000L)
+
+        for (step in 1..20) {
+            val targetR = minOf(255, step * 8)
+            setTargetNow(ramp, targetR)
+            nowMs += 17L
+            val out = ramp.interpolateFrame(nowMs, nowMs * 1_000_000L)
+            assertNotNull("Frame $step should not be dropped", out)
+            val r = out!![0].red
+            val delta = r - prevR
+            assertTrue("Step $step stalled or jumped unexpectedly: delta=$delta (prev=$prevR, r=$r)", delta in 4..10)
+            prevR = r
+        }
+    }
+
+    private fun newEnabledSmoothing(settlingTimeMs: Int, updateFrequencyHz: Int): ColorSmoothing {
+        val smoothing = ColorSmoothing(null)
+        smoothing.setEnabled(false)
+        smoothing.setUpdateFrequency(updateFrequencyHz)
+        smoothing.setSettlingTime(settlingTimeMs)
+        smoothing.setTargetColors(arrayOf(ColorRgb(0, 0, 0)))
+        val enabledField = ColorSmoothing::class.java.getDeclaredField("mEnabled")
+        enabledField.isAccessible = true
+        enabledField.setBoolean(smoothing, true)
+        return smoothing
+    }
+
+    private fun setTargetNow(smoothing: ColorSmoothing, red: Int) {
+        val lastUpdField = ColorSmoothing::class.java.getDeclaredField("mLastUpdateTime")
+        lastUpdField.isAccessible = true
+        lastUpdField.setLong(smoothing, 0L)
+        smoothing.setTargetColors(arrayOf(ColorRgb(red, 0, 0)))
     }
 
     private class RecordingSender : ColorSmoothing.LedDataSender {

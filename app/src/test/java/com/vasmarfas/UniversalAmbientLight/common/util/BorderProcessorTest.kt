@@ -250,6 +250,86 @@ class BorderProcessorTest {
         assertNull(processor.currentBorder)
     }
 
+    @Test
+    fun `odd-height cinema letterbox leaves no leftover black row`() {
+        val w = 128
+        val h = 72
+        val frame = rectLetterbox(w, h, bar = 9)
+        val processor = BorderProcessor(initialStabilityDetections = 1)
+        processor.parseBorderRgb(frame, w, h)
+        processor.parseBorderRgb(frame, w, h)
+        assertEquals(BorderRect(9, 0, 9, 0), processor.currentBorder)
+        val cropped = processor.applyKnownBorderCrop(frame, w, h)
+        assertEquals(LIT, cropped.rgb[0].toInt() and 0xff)
+        assertEquals(LIT, cropped.rgb[(cropped.height - 1) * cropped.width * 3].toInt() and 0xff)
+    }
+
+    @Test
+    fun `bars alternating between 8 and 9 px on 128x72 lock stably without residual black row`() {
+        val w = 128
+        val h = 72
+        val bar8 = rectLetterbox(w, h, bar = 8)
+        val bar9 = rectLetterbox(w, h, bar = 9)
+        val processor = BorderProcessor(initialStabilityDetections = 3)
+        processor.parseBorderRgb(bar8, w, h)
+        processor.parseBorderRgb(bar9, w, h)
+        processor.parseBorderRgb(bar8, w, h)
+        assertEquals(BorderRect(9, 0, 9, 0), processor.currentBorder)
+        // Stays locked on subsequent alternating frames and neither frame retains a black edge row
+        processor.parseBorderRgb(bar9, w, h)
+        assertEquals(BorderRect(9, 0, 9, 0), processor.currentBorder)
+        assertEquals(LIT, processor.applyKnownBorderCrop(bar8, w, h).rgb[0].toInt() and 0xff)
+        assertEquals(LIT, processor.applyKnownBorderCrop(bar9, w, h).rgb[0].toInt() and 0xff)
+    }
+
+    @Test
+    fun `a transient deeper reading expires once the smaller crop is stable again`() {
+        val w = 128
+        val h = 72
+        val bar8 = rectLetterbox(w, h, bar = 8)
+        val bar10 = rectLetterbox(w, h, bar = 10)
+        val processor = BorderProcessor(initialStabilityDetections = 3)
+        repeat(3) { processor.parseBorderRgb(bar8, w, h) }
+        assertEquals(BorderRect(8, 0, 8, 0), processor.currentBorder)
+
+        // A single 10 px reading temporarily widens the crop to cover it
+        processor.parseBorderRgb(bar10, w, h)
+        assertEquals(BorderRect(10, 0, 10, 0), processor.currentBorder)
+
+        // Once 3 consecutive 8 px readings arrive, the stale 10 px maximum expires
+        repeat(3) { processor.parseBorderRgb(bar8, w, h) }
+        assertEquals(BorderRect(8, 0, 8, 0), processor.currentBorder)
+    }
+
+    @Test
+    fun `steady top and bottom letterbox locks even when side edges fluctuate`() {
+        val processor = BorderProcessor(initialStabilityDetections = 3)
+        // Left edge alternates between 0, 8, and 16 dark columns across 4 checks while top/bottom stay 16
+        val leftBars = intArrayOf(0, 8, 16, 0)
+        for (lb in leftBars) {
+            val f = frame { x, y -> if (y < BAR || y >= SIZE - BAR || x < lb) 0 else LIT }
+            processor.parseBorderRgb(f, SIZE, SIZE)
+        }
+        val border = processor.currentBorder
+        assertNotNull(border)
+        assertEquals(16, border!!.top)
+        assertEquals(16, border.bottom)
+    }
+
+    private fun rectLetterbox(w: Int, h: Int, bar: Int): ByteArray {
+        val frame = ByteArray(w * h * 3)
+        for (y in 0 until h) {
+            val v = if (y < bar || y >= h - bar) 0 else LIT
+            for (x in 0 until w) {
+                val off = (y * w + x) * 3
+                frame[off] = v.toByte()
+                frame[off + 1] = v.toByte()
+                frame[off + 2] = v.toByte()
+            }
+        }
+        return frame
+    }
+
     private fun detectedLetterbox(): BorderProcessor {
         val processor = BorderProcessor(initialStabilityDetections = 1)
         val frame = letterbox()

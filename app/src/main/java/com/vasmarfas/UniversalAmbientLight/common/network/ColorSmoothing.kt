@@ -4,6 +4,8 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
 import java.util.ArrayDeque
+import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -38,8 +40,9 @@ class ColorSmoothing(private val mDataSender: LedDataSender?) {
 
     // Состояние
     private var mPreviousValues: Array<ColorRgb>? = null
+    private var mCurrentFloat: FloatArray? = null
     private var mTargetValues: Array<ColorRgb>? = null
-    private var mTargetTime: Long = 0
+    private var mLastStepNs: Long = 0L
 
     // Кадр после схождения интерполяции уже отправлен: дальше цикл шлёт только редкие
     // повторы. Гнать одинаковые кадры на полной частоте нельзя — сплошной поток без пауз
@@ -81,11 +84,13 @@ class ColorSmoothing(private val mDataSender: LedDataSender?) {
             val generation = mGeneration
             if (!mRunning || !needsTimer()) return
 
+            val tickStartNs = System.nanoTime()
             updateLeds()
+            val elapsedMs = (System.nanoTime() - tickStartNs) / 1_000_000L
 
             if (mRunning && generation == mGeneration && mHandler != null) {
                 val intervalMs = 1000L / mUpdateFrequencyHz
-                mHandler?.postDelayed(this, intervalMs)
+                mHandler?.postDelayed(this, max(1L, intervalMs - elapsedMs))
             }
         }
     }
@@ -103,21 +108,27 @@ class ColorSmoothing(private val mDataSender: LedDataSender?) {
         mLastUpdateTime = now
 
         synchronized(this) {
-            mTargetTime = now + if (mEnabled) mSettlingTimeMs else 0
-            mIdleFrameSent = false
-
             // Инициализация при первом вызове или изменении размера
             val current = mTargetValues
             if (current == null || current.size != targetColors.size) {
                 val targets = Array(targetColors.size) { ColorRgb(0, 0, 0) }
                 val previous = Array(targetColors.size) { ColorRgb(0, 0, 0) }
+                val floats = FloatArray(targetColors.size * 3)
                 mTargetValues = targets
                 mPreviousValues = previous
+                mCurrentFloat = floats
+                mLastStepNs = 0L
+                mIdleFrameSent = false
 
                 // Копируем начальное состояние
                 for (i in targetColors.indices) {
-                    targets[i].set(targetColors[i])
-                    previous[i].set(targetColors[i])
+                    val c = targetColors[i]
+                    targets[i].set(c)
+                    previous[i].set(c)
+                    val base = i * 3
+                    floats[base] = c.red.toFloat()
+                    floats[base + 1] = c.green.toFloat()
+                    floats[base + 2] = c.blue.toFloat()
                 }
 
                 if (needsTimer()) {
@@ -125,8 +136,17 @@ class ColorSmoothing(private val mDataSender: LedDataSender?) {
                 }
             } else {
                 // Обновление без мусора: копируем значения на месте
+                var changed = false
                 for (i in targetColors.indices) {
-                    current[i].set(targetColors[i])
+                    val c = targetColors[i]
+                    val cur = current[i]
+                    if (cur.red != c.red || cur.green != c.green || cur.blue != c.blue) {
+                        cur.set(c)
+                        changed = true
+                    }
+                }
+                if (changed) {
+                    mIdleFrameSent = false
                 }
             }
         }
@@ -140,9 +160,11 @@ class ColorSmoothing(private val mDataSender: LedDataSender?) {
 
     private fun updateLeds() {
         val colorsToSend: Array<ColorRgb>?
+        val nowMs = System.currentTimeMillis()
+        val nowNs = System.nanoTime()
 
         synchronized(this) {
-            colorsToSend = interpolateFrameLinear()
+            colorsToSend = interpolateFrame(nowMs, nowNs)
         }
 
         if (colorsToSend != null) {
@@ -150,46 +172,73 @@ class ColorSmoothing(private val mDataSender: LedDataSender?) {
         } else if (mOutputDelayMs != 0L) {
             // Новый кадр в паузе между повторами не добавился, но хвост очереди задержки
             // обязан дойти до ленты и без него
-            drainOutputQueue(System.currentTimeMillis())
+            drainOutputQueue(nowMs)
         }
     }
 
-    private fun interpolateFrameLinear(): Array<ColorRgb>? {
+    /**
+     * Frame-rate- and phase-independent exponential smoothing in float space:
+     * alpha = 1 - exp(-3 * dt / settlingTimeMs) reaches ~95% in mSettlingTimeMs,
+     * depends strictly on elapsed dt between smoothing ticks (never on phase offset
+     * from setTargetColors()), and preserves fractional progress between ticks.
+     */
+    internal fun interpolateFrame(nowMs: Long, nowNs: Long): Array<ColorRgb>? {
         val targets = mTargetValues ?: return null
         val previous = mPreviousValues ?: return null
-        val now = System.currentTimeMillis()
-        val deltaTime = mTargetTime - now
+        val floats = mCurrentFloat ?: return null
 
-        if (deltaTime <= 0) {
-            // Время истекло, использовать целевые значения
-            // Обновляем mPreviousValues на месте
-            for (i in targets.indices) previous[i].set(targets[i])
+        val dtMs = if (mLastStepNs == 0L) {
+            1000.0 / mUpdateFrequencyHz.coerceAtLeast(1)
+        } else {
+            ((nowNs - mLastStepNs) / 1_000_000.0).coerceAtLeast(0.0)
+        }
+        mLastStepNs = nowNs
 
-            // Цель достигнута — дальше только редкие повторы (см. mIdleFrameSent)
-            if (mIdleFrameSent && now - mLastSendMs < IDLE_RESEND_MS) return null
-            mIdleFrameSent = true
-
-            if (mOutputDelayMs == 0L) return previous
-
-            // Клонируем только если кадр уходит в очередь
-            return Array(previous.size) { i -> previous[i].clone() }
+        val instant = !mEnabled || mSettlingTimeMs <= 0
+        val alpha = if (instant) {
+            1.0f
+        } else {
+            (1.0 - exp(-3.0 * dtMs / mSettlingTimeMs.toDouble())).toFloat().coerceIn(0.0f, 1.0f)
         }
 
-        // Линейная интерполяция
-        var k = 1.0f - deltaTime.toFloat() / mSettlingTimeMs
-        k = max(0.0f, min(1.0f, k))
-
         val length = min(previous.size, targets.size)
+        var allConverged = true
         for (i in 0 until length) {
-            val rDiff = targets[i].red - previous[i].red
-            val gDiff = targets[i].green - previous[i].green
-            val bDiff = targets[i].blue - previous[i].blue
+            val base = i * 3
+            val tr = targets[i].red.toFloat()
+            val tg = targets[i].green.toFloat()
+            val tb = targets[i].blue.toFloat()
 
-            val r = max(0, min(255, previous[i].red + (k * rDiff).roundToInt()))
-            val g = max(0, min(255, previous[i].green + (k * gDiff).roundToInt()))
-            val b = max(0, min(255, previous[i].blue + (k * bDiff).roundToInt()))
+            var cr: Float
+            var cg: Float
+            var cb: Float
+            if (instant) {
+                cr = tr; cg = tg; cb = tb
+            } else {
+                cr = floats[base] + alpha * (tr - floats[base])
+                cg = floats[base + 1] + alpha * (tg - floats[base + 1])
+                cb = floats[base + 2] + alpha * (tb - floats[base + 2])
+                if (abs(tr - cr) < 0.35f) cr = tr else allConverged = false
+                if (abs(tg - cg) < 0.35f) cg = tg else allConverged = false
+                if (abs(tb - cb) < 0.35f) cb = tb else allConverged = false
+            }
 
-            previous[i].set(r, g, b)
+            floats[base] = cr
+            floats[base + 1] = cg
+            floats[base + 2] = cb
+
+            previous[i].set(
+                cr.roundToInt().coerceIn(0, 255),
+                cg.roundToInt().coerceIn(0, 255),
+                cb.roundToInt().coerceIn(0, 255),
+            )
+        }
+
+        if (allConverged) {
+            if (mIdleFrameSent && nowMs - mLastSendMs < IDLE_RESEND_MS) return null
+            mIdleFrameSent = true
+        } else {
+            mIdleFrameSent = false
         }
 
         if (mOutputDelayMs == 0L) return previous
@@ -245,7 +294,8 @@ class ColorSmoothing(private val mDataSender: LedDataSender?) {
         if (mRunning) return
 
         mGeneration++
-        val thread = HandlerThread("ColorSmoothing", Process.THREAD_PRIORITY_BACKGROUND)
+        // Avoid SCHED_SP_BACKGROUND 40ms TimerSlackHigh so smoothing ticks hit target frequency.
+        val thread = HandlerThread("ColorSmoothing", Process.THREAD_PRIORITY_DISPLAY)
         mHandlerThread = thread
         thread.start()
         val handler = Handler(thread.looper)
@@ -268,7 +318,9 @@ class ColorSmoothing(private val mDataSender: LedDataSender?) {
             mOutputQueue.clear()
         }
         mPreviousValues = null
+        mCurrentFloat = null
         mTargetValues = null
+        mLastStepNs = 0L
         mIdleFrameSent = false
     }
 
