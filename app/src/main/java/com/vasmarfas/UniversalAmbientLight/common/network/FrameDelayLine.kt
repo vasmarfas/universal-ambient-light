@@ -25,6 +25,9 @@ internal class FrameDelayLine {
         val w = (width / factor).coerceAtLeast(1)
         val h = (height / factor).coerceAtLeast(1)
         val bytes = w * h * 3
+        // Поток задержки может застрять на занятом сокете, и без потолка очередь копила кадры
+        // до OutOfMemoryError (Vitals 2.3.0, Airtel Xstream и BRAVIA)
+        while (mQueue.size >= MAX_QUEUE) recycle(mQueue.removeFirst())
         val spare = mSpare.removeFirstOrNull()
         val frame = if (spare != null && spare.data.size == bytes) spare else Frame(ByteArray(bytes), w, h, dueAt)
         frame.width = w
@@ -90,6 +93,9 @@ internal class FrameDelayLine {
 
     companion object {
         const val MAX_WIDTH = 256
+
+        // Секунда задержки при 60 FPS и запас: около 10 МБ кадров по 256x144
+        const val MAX_QUEUE = 90
         private const val SPARE_LIMIT = 8
     }
 }

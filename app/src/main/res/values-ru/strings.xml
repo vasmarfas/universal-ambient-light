@@ -422,7 +422,7 @@
   <string name="pref_summary_ha_dark_off">Лампы гаснут, когда зона темнее порога, и включаются вместе с картинкой</string>
   <string name="pref_title_ha_dark_threshold">Порог темноты</string>
   <string name="pref_title_ha_turn_off_lights">Гасить лампы при остановке</string>
-  <string name="pref_summary_ha_turn_off_lights">Выключать лампы при остановке захвата и при выключении экрана ТВ</string>
+  <string name="pref_summary_ha_turn_off_lights">Выключать лампы при остановке захвата и при выключении экрана ТВ. Если выключено, лампы остаются на последнем светлом цвете</string>
   <string name="ha_lamps_dialog_title">Лампы Home Assistant</string>
   <string name="ha_lamps_loading">Загружаю список ламп…</string>
   <string name="ha_lamps_error">Не удалось подключиться к Home Assistant: %1$s</string>

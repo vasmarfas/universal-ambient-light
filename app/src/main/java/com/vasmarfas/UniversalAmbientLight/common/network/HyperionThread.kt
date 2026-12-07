@@ -389,7 +389,13 @@ class HyperionThread(
     }
 
     override fun run() {
-        startKeepAlive()
+        try {
+            startKeepAlive()
+        } catch (_: RejectedExecutionException) {
+            // disconnect() успел раньше старта потока: вывод уже остановлен, подключаться
+            // незачем, а исключение роняло приложение (Vitals 2.2.0 и 2.3.0, TCL и Airtel)
+            return
+        }
         connect()
     }
 

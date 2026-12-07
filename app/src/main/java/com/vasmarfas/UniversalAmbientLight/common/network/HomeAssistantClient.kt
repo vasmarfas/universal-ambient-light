@@ -111,11 +111,18 @@ class HomeAssistantClient(
     @Throws(IOException::class)
     override fun clear(priority: Int) {
         // Гашение ленты (выключение экрана, остановка): лампам это «выключиться», но
-        // только если пользователь не просил оставлять их в покое
-        if (mTurnOffLights && !mLightsOff) {
+        // только если пользователь не просил оставлять их в покое. Тогда они остаются на
+        // последнем светлом цвете
+        if (mTurnOffLights) {
+            if (mLightsOff) return
             turnOffAll()
             mLightsOff = true
             mPolicy.reset()
+        } else if (mConnected && !mPaused) {
+            for (update in mPolicy.hold(mEntitiesByZone.keys)) {
+                val entities = mEntitiesByZone[update.zone] ?: continue
+                sendTurnOn(entities, update.red, update.green, update.blue)
+            }
         }
     }
 

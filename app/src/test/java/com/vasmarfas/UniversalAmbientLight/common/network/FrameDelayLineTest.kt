@@ -54,5 +54,20 @@ class FrameDelayLineTest {
         assertNull(line.takeDue(Long.MAX_VALUE))
     }
 
+    @Test
+    fun `a stalled queue does not grow past the limit`() {
+        val line = FrameDelayLine()
+        repeat(FrameDelayLine.MAX_QUEUE * 2) { line.push(frame(2, 2, it), 2, 2, dueAt = 100) }
+        assertEquals(FrameDelayLine.MAX_QUEUE, line.size)
+    }
+
+    @Test
+    fun `the oldest frames are dropped when the queue is full`() {
+        val line = FrameDelayLine()
+        repeat(FrameDelayLine.MAX_QUEUE + 1) { line.push(frame(2, 2, it), 2, 2, dueAt = it.toLong()) }
+        // Кадр 0 вытеснен, первым созревает кадр 1
+        assertEquals(1, line.takeDue(1)?.data?.get(0)?.toInt())
+    }
+
     private fun frame(width: Int, height: Int, value: Int) = ByteArray(width * height * 3) { value.toByte() }
 }

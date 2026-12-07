@@ -28,8 +28,10 @@ class HomeAssistantUpdatePolicy(
     )
 
     private val mLastSent = arrayOfNulls<IntArray>(HomeAssistantZone.entries.size)
+    private val mLastBright = arrayOfNulls<IntArray>(HomeAssistantZone.entries.size)
     private val mDark = BooleanArray(HomeAssistantZone.entries.size)
     private var mLastBurstMs = Long.MIN_VALUE
+    private var mHolding = false
 
     /**
      * @param colors триплеты RGB по ordinal зоны, как их отдаёт ZoneColorExtractor
@@ -51,6 +53,8 @@ class HomeAssistantUpdatePolicy(
             val g = colors[base + 1]
             val b = colors[base + 2]
             val luma = max(r, max(g, b))
+            val bright = luma >= mDarkThreshold + DARK_HYSTERESIS
+            if (mHolding && !bright) continue
 
             if (mDarkOffEnabled) {
                 if (mDark[zone.ordinal]) {
@@ -70,7 +74,9 @@ class HomeAssistantUpdatePolicy(
             val last = mLastSent[zone.ordinal]
             if (last != null && colorDistance(last, r, g, b) < mChangeThreshold) continue
 
-            mLastSent[zone.ordinal] = intArrayOf(r, g, b)
+            val sent = intArrayOf(r, g, b)
+            mLastSent[zone.ordinal] = sent
+            if (bright) mLastBright[zone.ordinal] = sent
             updates.add(Update(zone, r, g, b, turnOff = false))
         }
 
@@ -78,11 +84,32 @@ class HomeAssistantUpdatePolicy(
         return updates
     }
 
+    /**
+     * Экран гаснет, а гасить лампы не просили: зоны возвращаются к последнему светлому цвету,
+     * и до [reset] тёмные кадры их больше не трогают. Перед сном ТВ показывает чёрное, и без
+     * этого лампа оставалась выключенной или горела цветом 0,0,0 (issue #72).
+     */
+    fun hold(zones: Collection<HomeAssistantZone>): List<Update> {
+        if (mHolding) return emptyList()
+        mHolding = true
+        val updates = ArrayList<Update>(zones.size)
+        for (zone in zones) {
+            val bright = mLastBright[zone.ordinal] ?: continue
+            if (!mDark[zone.ordinal] && mLastSent[zone.ordinal].contentEquals(bright)) continue
+            mDark[zone.ordinal] = false
+            mLastSent[zone.ordinal] = bright
+            updates.add(Update(zone, bright[0], bright[1], bright[2], turnOff = false))
+        }
+        return updates
+    }
+
     /** Забыть отправленное: после паузы или переподключения зоны уходят заново. */
     fun reset() {
         mLastSent.fill(null)
+        mLastBright.fill(null)
         mDark.fill(false)
         mLastBurstMs = Long.MIN_VALUE
+        mHolding = false
     }
 
     private fun colorDistance(last: IntArray, r: Int, g: Int, b: Int): Int {

@@ -97,10 +97,16 @@ abstract class ZoneLampClient(
 
     @Throws(IOException::class)
     override fun clear(priority: Int) {
-        if (mSettings.turnOffLights && !mLightsOff) {
+        if (mSettings.turnOffLights) {
+            if (mLightsOff) return
             turnOffAll()
             mLightsOff = true
             mPolicy.reset()
+        } else if (mConnected && !mPaused) {
+            for (update in mPolicy.hold(mLampsByZone.keys)) {
+                val lamps = mLampsByZone[update.zone] ?: continue
+                send(lamps, update.red, update.green, update.blue)
+            }
         }
     }
 

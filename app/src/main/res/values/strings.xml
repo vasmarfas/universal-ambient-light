@@ -442,7 +442,7 @@
   <string name="pref_summary_ha_dark_off">Lights switch off when the zone goes darker than the threshold and come back with the picture</string>
   <string name="pref_title_ha_dark_threshold">Dark threshold</string>
   <string name="pref_title_ha_turn_off_lights">Turn lights off on stop</string>
-  <string name="pref_summary_ha_turn_off_lights">Switch the lights off when capture stops or the TV screen goes off</string>
+  <string name="pref_summary_ha_turn_off_lights">Switch the lights off when capture stops or the TV screen goes off. When disabled, they stay on the last bright color</string>
   <string name="ha_lamps_dialog_title">Home Assistant lights</string>
   <string name="ha_lamps_loading">Loading lights…</string>
   <string name="ha_lamps_error">Couldn\'t reach Home Assistant: %1$s</string>
