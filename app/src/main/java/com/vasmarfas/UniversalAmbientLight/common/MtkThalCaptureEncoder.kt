@@ -5,36 +5,35 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
 import com.vasmarfas.UniversalAmbientLight.common.network.HyperionThread
 import com.vasmarfas.UniversalAmbientLight.common.util.AppOptions
 import com.vasmarfas.UniversalAmbientLight.common.util.ColorProcessor
-import java.io.DataInputStream
+import com.vasmarfas.UniversalAmbientLight.common.util.FrameFader
 import java.io.File
 import java.io.IOException
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Захват экрана через MediaTek HIDL средствами libthal_capture.so.
+ * Аппаратный захват экрана MediaTek: кадры снимаются прямо с конвейера дисплея (видео и
+ * экранное меню) движком DIP, процессор почти не нагружается.
  *
- * Использует do_capture_window(), который обращается к HIDL-сервису
- * vendor.mediatek.hardware.capture@1.0 и снимает кадры прямо с конвейера дисплея
- * (видео и экранное меню) аппаратным движком DIP — процессор при этом почти
- * не нагружается (около 3,5% на 1080p/60 кадров).
+ * Поколение прошивки определяется при проверке доступности ([MtkFirmwareVariant]):
+ *   - [MtkFirmwareVariant.LEGACY_HIDL] — libthal_capture.so (HIDL capture@1.0), бинарник
+ *     mtk_thal_capture_server: снимает 1920x1080 в DMA-буфер, уменьшает программно; нужен
+ *     /dev/dma_heap/mtk_dip_capture_uncached с правом записи;
+ *   - [MtkFirmwareVariant.AIDL] — libthal_display.so (AIDL ICapture, платформа merak),
+ *     бинарник mtk_aidl_capture_server: уменьшает сам DIP, кадр приходит уже маленьким.
+ *     Защищённый источник (HDCP и т.п.) не обходится: бинарник присылает статус, лента
+ *     плавно гаснет и загорается снова, когда захват вернётся.
  *
- * Требуется:
- *   - root-доступ
- *   - /dev/dma_heap/mtk_dip_capture_uncached (с правом записи)
- *
- * Бинарник (mtk_thal_capture_server) запускается от root через su, подгружает библиотеку
- * вендора и пишет сырые RGB-кадры в stdout.
- * Формат: на кадр приходится 4 байта ширины LE + 4 байта высоты LE + (w*h*3) байт RGB.
+ * Бинарник запускается от root через su, подгружает библиотеку вендора и пишет записи в
+ * stdout; формат — в [MtkCaptureStreamReader].
  */
 class MtkThalCaptureEncoder(
     private val mContext: Context,
@@ -57,11 +56,21 @@ class MtkThalCaptureEncoder(
 
     private var mCaptureWidth = 0
     private var mCaptureHeight = 0
+    private var mVariant = MtkFirmwareVariant.NONE
 
     private val mBorderCropper = com.vasmarfas.UniversalAmbientLight.common.util.BorderProcessor()
 
+    // Угасание при защищённом источнике. Кадры из трубы и тики таймера идут из разных
+    // потоков, поэтому всё, что трогает mFader и отправку кадров, — под mFadeLock.
+    private val mFadeLock = Any()
+    private val mFader = FrameFader()
+    private var mFadeThread: HandlerThread? = null
+    private var mFadeHandler: Handler? = null
+    private val mFadeTick = object : Runnable {
+        override fun run() = fadeTick(this)
+    }
+
     init {
-        calculateCaptureDimensions()
         // Медленную работу (распаковку APK, запуск su) уводим в рабочий поток, чтобы
         // конструктор, вызываемый из ScreenGrabberService на главном потоке, возвращался сразу.
         val thread = HandlerThread(TAG, Process.THREAD_PRIORITY_BACKGROUND).apply { start() }
@@ -74,25 +83,29 @@ class MtkThalCaptureEncoder(
     }
 
     private fun calculateCaptureDimensions() {
-        // Аппаратный DIP снимает весь экран в 1920x1080, уменьшает уже сервер.
-        // Для выборки цветов хватает 240p, и нагрузка на канал остаётся вменяемой.
         // Нулевые метрики (часть прошивок на старте) заменяем на 16:9.
         val aspectRatio = if (mScreenWidth > 0 && mScreenHeight > 0) {
             mScreenWidth.toFloat() / mScreenHeight.toFloat()
         } else {
             16f / 9f
         }
-        mCaptureWidth = 426
+        // LEGACY: DIP снимает весь экран в 1920x1080, уменьшает уже сервер; для выборки
+        // цветов хватает 240p. AIDL: уменьшает сам DIP, поэтому просим сразу маленький кадр.
+        mCaptureWidth = if (mVariant == MtkFirmwareVariant.AIDL) AIDL_CAPTURE_WIDTH else 426
         mCaptureHeight = (mCaptureWidth / aspectRatio).roundToInt()
         // Приводим к чётному
         mCaptureWidth = (mCaptureWidth + 1) and 0x7FFFFFFE.toInt()
         mCaptureHeight = (mCaptureHeight + 1) and 0x7FFFFFFE.toInt()
 
-        Log.i(TAG, "Capture dimensions: ${mCaptureWidth}x${mCaptureHeight}")
+        Log.i(TAG, "Capture dimensions: ${mCaptureWidth}x${mCaptureHeight} ($mVariant)")
     }
 
+    private fun binaryName(): String =
+        if (mVariant == MtkFirmwareVariant.AIDL) AIDL_BINARY_NAME else BINARY_NAME
+
     private fun extractBinary(): File? {
-        val destFile = File(mContext.filesDir, BINARY_NAME)
+        val binaryName = binaryName()
+        val destFile = File(mContext.filesDir, binaryName)
 
         // Распаковываем заново, если APK новее сохранённого бинарника (то есть после обновления)
         val apkLastModified = File(mContext.applicationInfo.sourceDir).lastModified()
@@ -102,7 +115,7 @@ class MtkThalCaptureEncoder(
 
         // Сначала пробуем nativeLibraryDir на диске
         val nativeLibDir = mContext.applicationInfo.nativeLibraryDir
-        val diskFile = File(nativeLibDir, "lib${BINARY_NAME}.so")
+        val diskFile = File(nativeLibDir, "lib${binaryName}.so")
         if (diskFile.exists()) {
             try {
                 diskFile.inputStream().use { input ->
@@ -120,7 +133,7 @@ class MtkThalCaptureEncoder(
         try {
             val apkPath = mContext.applicationInfo.sourceDir
             val abi = android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "armeabi-v7a"
-            val entryName = "lib/$abi/lib${BINARY_NAME}.so"
+            val entryName = "lib/$abi/lib${binaryName}.so"
             Log.i(TAG, "Extracting from APK: $apkPath!$entryName")
 
             java.util.zip.ZipFile(apkPath).use { zip ->
@@ -143,6 +156,17 @@ class MtkThalCaptureEncoder(
     }
 
     private fun startCaptureOnWorker() {
+        // Обычно вариант уже известен по проверке доступности; если нет — узнаём здесь,
+        // на рабочем потоке, где блокирующий вызов su допустим.
+        mVariant = firmwareVariantBlocking()
+        if (mVariant == MtkFirmwareVariant.NONE) {
+            mCapturing = false
+            mRunning = false
+            onFatalError?.invoke("MTK THAL Capture: not supported on this firmware")
+            return
+        }
+        calculateCaptureDimensions()
+
         val binary = extractBinary()
         if (binary == null) {
             mCapturing = false
@@ -151,19 +175,8 @@ class MtkThalCaptureEncoder(
             return
         }
 
-        try {
-            val chmod = Runtime.getRuntime().exec(arrayOf("su", "-c", "chmod 666 $DMA_HEAP_PATH"))
-            if (!chmod.waitFor(CHMOD_TIMEOUT_SEC, TimeUnit.SECONDS)) {
-                try {
-                    chmod.destroyForcibly()
-                } catch (_: Exception) {
-                    // Процесс мог завершиться сам между таймаутом и попыткой его убить.
-                }
-                Log.w(TAG, "chmod dma_heap timed out")
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "chmod dma_heap failed", e)
-        }
+        // AIDL-бинарнику буфер выделяет сама библиотека вендора, права на dma_heap не нужны
+        if (mVariant == MtkFirmwareVariant.LEGACY_HIDL) grantDmaHeapAccess()
 
         val fps = max(1, mOptions.frameRate)
         val cmd = arrayOf(
@@ -196,6 +209,22 @@ class MtkThalCaptureEncoder(
         readFrameLoop()
     }
 
+    private fun grantDmaHeapAccess() {
+        try {
+            val chmod = Runtime.getRuntime().exec(arrayOf("su", "-c", "chmod 666 $DMA_HEAP_PATH"))
+            if (!chmod.waitFor(CHMOD_TIMEOUT_SEC, TimeUnit.SECONDS)) {
+                try {
+                    chmod.destroyForcibly()
+                } catch (_: Exception) {
+                    // Процесс мог завершиться сам между таймаутом и попыткой его убить.
+                }
+                Log.w(TAG, "chmod dma_heap timed out")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "chmod dma_heap failed", e)
+        }
+    }
+
     private fun restartCaptureOnWorker() {
         if (mProcess != null) return
         startCaptureOnWorker()
@@ -206,14 +235,25 @@ class MtkThalCaptureEncoder(
         private const val CLEAR_FRAMES = 5
         private const val CLEAR_DELAY_MS = 100L
         private const val BINARY_NAME = "mtk_thal_capture_server"
+        private const val AIDL_BINARY_NAME = "mtk_aidl_capture_server"
         private const val DMA_HEAP_PATH = "/dev/dma_heap/mtk_dip_capture_uncached"
         private const val THAL_LIB_PATH = "/vendor/lib/libthal_capture.so"
-        private const val STATUS_MAGIC = 0x4D544B53 // "MTKS"
+        private const val THAL_DISPLAY_LIB_PATH = "/vendor/lib/libthal_display.so"
+        private const val AIDL_CAPTURE_WIDTH = 128
+        private const val FADE_TICK_MS = 33L
         private const val AVAILABILITY_CHECK_TIMEOUT_SEC = 3L
         private const val CHMOD_TIMEOUT_SEC = 2L
 
+        private const val PROBE_LEGACY = "LEGACY"
+        private const val PROBE_AIDL = "AIDL"
+
+        // Одна команда su печатает маркер каждого найденного варианта
+        private const val PROBE_COMMAND =
+            "test -f $THAL_LIB_PATH && test -e $DMA_HEAP_PATH && echo $PROBE_LEGACY; " +
+                "test -f $THAL_DISPLAY_LIB_PATH && echo $PROBE_AIDL; true"
+
         @Volatile
-        private var sCachedAvailable: Boolean? = null
+        private var sCachedVariant: MtkFirmwareVariant? = null
         private val sCheckInProgress = AtomicBoolean(false)
 
         /**
@@ -221,12 +261,12 @@ class MtkThalCaptureEncoder(
          * фоновом потоке и возвращает false; последующие отдают уже готовый результат.
          */
         fun isAvailable(): Boolean {
-            sCachedAvailable?.let { return it }
+            sCachedVariant?.let { return it != MtkFirmwareVariant.NONE }
             // Первый вызывающий запускает фоновую проверку, остальные до её конца видят false.
             if (sCheckInProgress.compareAndSet(false, true)) {
                 Thread {
                     try {
-                        sCachedAvailable = checkAvailableBlocking()
+                        sCachedVariant = probeVariantBlocking()
                     } finally {
                         sCheckInProgress.set(false)
                     }
@@ -240,15 +280,26 @@ class MtkThalCaptureEncoder(
 
         fun isAvailable(context: Context): Boolean = isAvailable()
 
-        private fun checkAvailableBlocking(): Boolean {
+        /** Вариант прошивки; при пустом кэше проверяет сам, поэтому только не с главного потока. */
+        private fun firmwareVariantBlocking(): MtkFirmwareVariant =
+            sCachedVariant ?: probeVariantBlocking().also { sCachedVariant = it }
+
+        /**
+         * Разбор вывода [PROBE_COMMAND]. Если подходят оба варианта, выбирается старый:
+         * этот путь проверен на своих прошивках, и поведение на них не меняется.
+         */
+        internal fun parseFirmwareVariant(probeOutput: String): MtkFirmwareVariant {
+            val markers = probeOutput.lines().map { it.trim() }.toSet()
+            return when {
+                PROBE_LEGACY in markers -> MtkFirmwareVariant.LEGACY_HIDL
+                PROBE_AIDL in markers -> MtkFirmwareVariant.AIDL
+                else -> MtkFirmwareVariant.NONE
+            }
+        }
+
+        private fun probeVariantBlocking(): MtkFirmwareVariant {
             return try {
-                val process = Runtime.getRuntime().exec(
-                    arrayOf(
-                        "su",
-                        "-c",
-                        "test -f $THAL_LIB_PATH && test -e $DMA_HEAP_PATH && echo OK"
-                    )
-                )
+                val process = Runtime.getRuntime().exec(arrayOf("su", "-c", PROBE_COMMAND))
                 val completed = process.waitFor(AVAILABILITY_CHECK_TIMEOUT_SEC, TimeUnit.SECONDS)
                 if (!completed) {
                     try {
@@ -261,20 +312,20 @@ class MtkThalCaptureEncoder(
                         TAG,
                         "Availability probe timed out after ${AVAILABILITY_CHECK_TIMEOUT_SEC}s"
                     )
-                    return false
+                    return MtkFirmwareVariant.NONE
                 }
-                val result = process.inputStream.bufferedReader().readText().trim()
-                result == "OK"
+                val variant = parseFirmwareVariant(process.inputStream.bufferedReader().readText())
+                Log.i(TAG, "Firmware variant: $variant")
+                variant
             } catch (e: Exception) {
-                false
+                MtkFirmwareVariant.NONE
             }
         }
     }
 
     private fun readFrameLoop() {
         val process = mProcess ?: return
-        val input = DataInputStream(process.inputStream)
-        val headerBuf = ByteArray(8)
+        val reader = MtkCaptureStreamReader(process.inputStream)
 
         // stderr вычитываем параллельно: разговорчивый бинарник иначе забил бы буфер
         // трубы (64 КБ) и завис на записи — захват встал бы без единой строки в логе
@@ -289,60 +340,19 @@ class MtkThalCaptureEncoder(
         }, "mtk-thal-stderr").apply { isDaemon = true }.start()
 
         try {
-            // Читаем заголовок состояния: magic (4 байта LE) + флаги (4 байта LE)
-            input.readFully(headerBuf)
-            val statusBb = ByteBuffer.wrap(headerBuf).order(ByteOrder.LITTLE_ENDIAN)
-            val magic = statusBb.getInt()
-            val flags = statusBb.getInt()
-
-            if (magic == STATUS_MAGIC) {
-                val hdmiPatchAvailable = (flags and 1) != 0
-                if (!hdmiPatchAvailable) {
-                    Log.w(TAG, "HDMI patch pattern not found on this firmware")
-                    Handler(Looper.getMainLooper()).post {
-                        Toast.makeText(
-                            mContext,
-                            "MTK Capture: HDMI input capture unavailable on this firmware",
-                            Toast.LENGTH_LONG
-                        ).show()
+            loop@ while (mRunning) {
+                when (val record = reader.next()) {
+                    is MtkCaptureStreamReader.Record.Header -> onHeader(record.flags)
+                    is MtkCaptureStreamReader.Record.Status -> onStatus(record.code)
+                    is MtkCaptureStreamReader.Record.Invalid -> {
+                        Log.e(TAG, "Invalid frame dimensions: ${record.width}x${record.height}")
+                        break@loop
+                    }
+                    is MtkCaptureStreamReader.Record.Frame -> {
+                        if (!mRunning) break@loop
+                        onFrame(record.rgb, record.width, record.height)
                     }
                 }
-            } else {
-                // Старый бинарник без заголовка состояния — первые 8 байт это уже заголовок кадра
-                val w = magic
-                val h = flags
-                if (w in 1..1920 && h in 1..1920) {
-                    val rgbSize = w * h * 3
-                    val rgb = ByteArray(rgbSize)
-                    input.readFully(rgb)
-                    if (mRunning) {
-                        ColorProcessor.processRgbData(rgb, mOptions)
-                        val cropped = mBorderCropper.applyForEncoder(rgb, w, h, mOptions)
-                        mListener.sendFrame(cropped.rgb, cropped.width, cropped.height)
-                    }
-                }
-            }
-
-            while (mRunning) {
-                input.readFully(headerBuf)
-                val bb = ByteBuffer.wrap(headerBuf).order(ByteOrder.LITTLE_ENDIAN)
-                val w = bb.getInt()
-                val h = bb.getInt()
-
-                if (w <= 0 || h <= 0 || w > 1920 || h > 1920) {
-                    Log.e(TAG, "Invalid frame dimensions: ${w}x${h}")
-                    break
-                }
-
-                val rgbSize = w * h * 3
-                val rgb = ByteArray(rgbSize)
-                input.readFully(rgb)
-
-                if (!mRunning) break
-
-                ColorProcessor.processRgbData(rgb, mOptions)
-                val cropped = mBorderCropper.applyForEncoder(rgb, w, h, mOptions)
-                mListener.sendFrame(cropped.rgb, cropped.width, cropped.height)
             }
         } catch (e: IOException) {
             // Причины сбоя процесс печатает в stderr — их уже вывел поток mtk-thal-stderr
@@ -364,6 +374,84 @@ class MtkThalCaptureEncoder(
         mRunning = false
     }
 
+    private fun onHeader(flags: Int) {
+        // Бит 0 — патч HDMI старого бинарника; AIDL-бинарник HDMI снимает без патча
+        if (mVariant != MtkFirmwareVariant.LEGACY_HIDL || (flags and 1) != 0) return
+        Log.w(TAG, "HDMI patch pattern not found on this firmware")
+        Handler(Looper.getMainLooper()).post {
+            Toast.makeText(
+                mContext,
+                "MTK Capture: HDMI input capture unavailable on this firmware",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    private fun onStatus(code: Int) {
+        if (code != MtkCaptureStreamReader.STATUS_SECURE) {
+            Log.w(TAG, "Unknown capture status $code, ignored")
+            return
+        }
+        Log.i(TAG, "Source is secure, fading out")
+        synchronized(mFadeLock) {
+            mFader.fadeOut(SystemClock.uptimeMillis())
+            startFadeTimerLocked()
+        }
+    }
+
+    private fun onFrame(rgb: ByteArray, width: Int, height: Int) {
+        ColorProcessor.processRgbData(rgb, mOptions)
+        val cropped = mBorderCropper.applyForEncoder(rgb, width, height, mOptions)
+        synchronized(mFadeLock) {
+            val now = SystemClock.uptimeMillis()
+            if (mFader.isFadingOrDark()) {
+                Log.i(TAG, "Capture is back, fading in")
+                stopFadeTimerLocked()
+                mFader.fadeIn(now)
+            }
+            val out = mFader.apply(cropped.rgb, cropped.width, cropped.height, now)
+            mListener.sendFrame(out, cropped.width, cropped.height)
+        }
+    }
+
+    /** Тик таймера угасания: гасит последний кадр, на нуле очищает ленту и останавливается. */
+    private fun fadeTick(tick: Runnable) {
+        synchronized(mFadeLock) {
+            if (mFadeHandler == null) return
+            val now = SystemClock.uptimeMillis()
+            val faded = mFader.fadedLast(now)
+            if (faded == null || mFader.isDark(now)) {
+                mListener.clear()
+                stopFadeTimerLocked()
+                return
+            }
+            mListener.sendFrame(faded.rgb, faded.width, faded.height)
+            mFadeHandler?.postDelayed(tick, FADE_TICK_MS)
+        }
+    }
+
+    private fun startFadeTimerLocked() {
+        if (mFadeHandler != null) return
+        val thread = HandlerThread("$TAG-fade", Process.THREAD_PRIORITY_BACKGROUND).apply { start() }
+        mFadeThread = thread
+        mFadeHandler = Handler(thread.looper).also { it.post(mFadeTick) }
+    }
+
+    private fun stopFadeTimerLocked() {
+        mFadeHandler?.removeCallbacksAndMessages(null)
+        mFadeHandler = null
+        mFadeThread?.quitSafely()
+        mFadeThread = null
+    }
+
+    /** Прерывает угасание и забывает его состояние — для остановки и паузы. */
+    private fun resetFade() {
+        synchronized(mFadeLock) {
+            stopFadeTimerLocked()
+            mFader.reset()
+        }
+    }
+
     override fun isCapturing(): Boolean = mCapturing
 
     override fun sendStatus() {
@@ -371,6 +459,7 @@ class MtkThalCaptureEncoder(
     }
 
     override fun clearLights() {
+        resetFade()
         Thread {
             repeat(CLEAR_FRAMES) {
                 Thread.sleep(CLEAR_DELAY_MS)
@@ -405,6 +494,7 @@ class MtkThalCaptureEncoder(
     private fun stopInternal(disconnect: Boolean) {
         mRunning = false
         mCapturing = false
+        resetFade()
 
         mProcess?.let { proc ->
             // Остановка: root-процесс мог уже умереть сам, закрываем и убиваем best-effort.

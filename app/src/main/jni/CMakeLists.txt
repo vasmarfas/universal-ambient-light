@@ -18,6 +18,14 @@ set_target_properties(libmtk_thal_capture_server.so PROPERTIES
     SUFFIX ""
 )
 
+# Захват MediaTek на прошивках с AIDL-сервисом ICapture (без libthal_capture.so).
+# Работает через libthal_display.so → thal_capture_do_capture_window(), уменьшает DIP.
+add_executable(libmtk_aidl_capture_server.so
+    mtk_aidl_capture_server.c
+)
+target_link_libraries(libmtk_aidl_capture_server.so log dl)
+set_target_properties(libmtk_aidl_capture_server.so PROPERTIES PREFIX "" SUFFIX "")
+
 # Самостоятельный сервер VSS для ARM32. Фирменные библиотеки и заголовки
 # не включаются: символы MTVSS_* загружаются из /vendor/lib при запуске.
 add_executable(libmstar_vss_server.so
