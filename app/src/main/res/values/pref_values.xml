@@ -370,4 +370,10 @@
     <integer name="pref_default_border_check_interval" translatable="false">60</integer>
     <string name="pref_key_border_ignore_subtitles" translatable="false">pref_key_border_ignore_subtitles</string>
     <bool name="pref_default_border_ignore_subtitles" translatable="false">false</bool>
+
+    <!-- Яркость ленты вслед за «Подсветкой» ТВ TCL: пропорционально, но не ниже порога, %. -->
+    <string name="pref_key_backlight_follow_enabled" translatable="false">pref_key_backlight_follow_enabled</string>
+    <bool name="pref_default_backlight_follow_enabled" translatable="false">false</bool>
+    <string name="pref_key_backlight_follow_min" translatable="false">pref_key_backlight_follow_min</string>
+    <integer name="pref_default_backlight_follow_min" translatable="false">15</integer>
 </resources>

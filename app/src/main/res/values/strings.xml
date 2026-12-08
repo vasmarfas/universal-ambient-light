@@ -202,6 +202,10 @@
   <string name="pref_title_border_check_interval">Detection interval (frames)</string>
   <string name="pref_title_border_ignore_subtitles">Ignore subtitles in the bottom bar</string>
   <string name="pref_summary_border_ignore_subtitles">Takes the bar height from the top edge and checks only the corners at the bottom, so subtitles in the bar do not reduce the crop. Dark scenes keep the crop. Subtitles over the picture still reach the LEDs.</string>
+  <string name="pref_group_tv_backlight">TV backlight</string>
+  <string name="pref_title_backlight_follow_enabled">Follow the TV backlight</string>
+  <string name="pref_summary_backlight_follow_enabled">The strip dims together with the Backlight picture setting of the TV: backlight 50 gives half of the strip brightness. Ambient light sensor and local dimming are not taken into account.</string>
+  <string name="pref_title_backlight_follow_min">Minimum brightness</string>
   <string name="pref_group_camera_idle">Camera Sleep Mode</string>
   <string name="pref_title_camera_idle_enabled">Enable sleep mode</string>
   <string name="pref_summary_camera_idle_enabled">Camera capture receives no standby signal from the TV, so a powered-off screen keeps streaming sensor noise to the strip. When enabled, the LEDs turn off once the picture goes blank, and frame transmission pauses until the picture returns. Disabled by default.</string>

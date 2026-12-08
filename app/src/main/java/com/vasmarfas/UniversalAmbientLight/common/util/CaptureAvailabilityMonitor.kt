@@ -6,13 +6,17 @@ import com.vasmarfas.UniversalAmbientLight.common.MStarVssCaptureEncoder
 import com.vasmarfas.UniversalAmbientLight.common.MtkThalCaptureEncoder
 
 // Проверка OEM-доступности уже асинхронна; Handler перечитывает готовый результат,
-// не добавляя корутину в Compose.
-internal class CaptureAvailabilityMonitor(private val mOnAvailable: () -> Unit) {
+// не добавляя корутину в Compose. По умолчанию ждёт аппаратный захват, [mIsAvailable]
+// задаёт другую такую же неблокирующую проверку.
+internal class CaptureAvailabilityMonitor(
+    private val mIsAvailable: () -> Boolean = { isAvailable() },
+    private val mOnAvailable: () -> Unit,
+) {
     private val mHandler = Handler(Looper.getMainLooper())
     private var mChecksRemaining = 20
     private val mCheck = object : Runnable {
         override fun run() {
-            if (isAvailable()) {
+            if (mIsAvailable()) {
                 mOnAvailable()
                 return
             }

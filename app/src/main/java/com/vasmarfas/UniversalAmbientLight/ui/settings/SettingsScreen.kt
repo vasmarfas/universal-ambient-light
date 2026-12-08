@@ -133,6 +133,8 @@ fun SettingsScreen(
                 CaptureSection(prefs, state, onCameraSetupClick)
                 CameraIdleSection(prefs, state)
                 BorderDetectionSection(prefs, state)
+                // Служба подсветки TCL есть только на самом ТВ, с телефона группа не нужна
+                if (remote == null) TvBacklightSection(prefs, state)
                 SmoothingSection(prefs, state, onDelayClick)
                 if (remote == null) RemoteSection(onRemoteHostClick, onRemoteTvsClick)
                 GeneralSection(prefs, state, backup)
