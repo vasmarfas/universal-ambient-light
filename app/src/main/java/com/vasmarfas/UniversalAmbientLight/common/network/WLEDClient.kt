@@ -331,7 +331,8 @@ class WLEDClient(
         // Ссылка volatile — keepalive увидит либо прежний массив, либо новый.
         mLastLeds = leds
 
-        // Часть прошивок Android TV режет отправку UDP (sendto даёт EPERM) при SCREEN_OFF.
+        // Часть прошивок Android TV режет отправку UDP (sendto даёт EPERM) при SCREEN_OFF:
+        // на Android 14 это Low Power Standby, он закрывает сеть приложениям на время сна.
         // Не пытаемся слать на каждой итерации, чтобы не засорять лог и не жечь процессор.
         val now = System.currentTimeMillis()
         val blockedUntil = mBlockedUntilMs.get()
@@ -373,7 +374,7 @@ class WLEDClient(
                     ignoreCase = true
                 )
             ) {
-                mBlockedUntilMs.set(System.currentTimeMillis() + 3_000L)
+                mBlockedUntilMs.set(System.currentTimeMillis() + SEND_BLOCKED_RETRY_MS)
             }
 
             val lastLog = mLastErrorLogMs.get()
@@ -677,6 +678,13 @@ class WLEDClient(
     companion object {
         private const val TAG = "WLEDClient"
         private const val logsEnabled = false
+
+        // Пауза после EPERM. Сеть открывается сразу после пробуждения ТВ, но ACTION_SCREEN_ON
+        // может прийти раньше, и снятая по нему блокировка тут же ставится снова. При паузе
+        // в 3 с лента после пробуждения молчала до трёх секунд. Четыре попытки в секунду
+        // ничего не стоят, а лента подхватывает картинку практически сразу.
+        private const val SEND_BLOCKED_RETRY_MS = 250L
+
         private const val DEFAULT_PORT_DDP = 4048
 
         /** udpRgbPort в WLED — приёмник Hyperion, сырой RGB без заголовка. */
