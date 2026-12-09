@@ -204,6 +204,10 @@
   <string name="pref_title_border_check_interval">Интервал детекции (кадры)</string>
   <string name="pref_title_border_ignore_subtitles">Игнорировать субтитры в нижней полосе</string>
   <string name="pref_summary_border_ignore_subtitles">Высота полосы берётся по верхнему краю, снизу проверяются только углы, поэтому субтитры в полосе не уменьшают обрезку. В тёмных сценах обрезка сохраняется. Субтитры поверх картинки всё равно попадают на ленту.</string>
+  <string name="pref_group_tv_backlight">Подсветка ТВ</string>
+  <string name="pref_title_backlight_follow_enabled">Следовать за подсветкой ТВ</string>
+  <string name="pref_summary_backlight_follow_enabled">Лента темнеет вместе с настройкой изображения «Подсветка»: при подсветке 50 лента светит вполовину своей яркости. Датчик освещённости и локальное затемнение не учитываются.</string>
+  <string name="pref_title_backlight_follow_min">Минимальная яркость</string>
   <string name="pref_group_camera_idle">Режим сна (камера)</string>
   <string name="pref_title_camera_idle_enabled">Включить режим сна</string>
   <string name="pref_summary_camera_idle_enabled">При захвате с камеры телевизор не передаёт сигнал перехода в режим ожидания, поэтому выключенный экран продолжает передавать на ленту шум матрицы. При включении подсветка отключается, как только изображение становится тёмным, и передача кадров возобновляется при появлении картинки. По умолчанию выключено.</string>
