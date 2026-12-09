@@ -199,6 +199,9 @@ class WLEDClient(
         }
     }
 
+    /** Отправка стоит после EPERM: во сне ТВ сеть закрыта, кадры до ленты не доходят. */
+    fun isSendBlocked(): Boolean = mBlockedUntilMs.get() != 0L
+
     override fun isConnected(): Boolean {
         return mConnected && mSocket?.isClosed == false
     }

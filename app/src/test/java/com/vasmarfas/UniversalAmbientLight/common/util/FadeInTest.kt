@@ -128,6 +128,17 @@ class FadeInTest {
     }
 
     @Test
+    fun `fade waits while frames do not reach the strip`() {
+        val fadeIn = FadeIn()
+        fadeIn.arm()
+
+        assertEquals(0, fadeIn.apply(frame(200), nowMs = 1000, hold = true).first())
+        assertEquals(0, fadeIn.apply(frame(200), nowMs = 1600, hold = true).first())
+        assertEquals(50, fadeIn.apply(frame(200), nowMs = 2100).first())
+        assertEquals(200, fadeIn.apply(frame(200), nowMs = 2600).first())
+    }
+
+    @Test
     fun `fade does not modify the input frame`() {
         val fadeIn = FadeIn()
         fadeIn.arm()

@@ -59,8 +59,13 @@ class FadeIn(
         mArmed = true
     }
 
-    /** Кадр с текущей яркостью разгорания. Входной массив не меняется. */
-    fun apply(rgb: ByteArray, nowMs: Long): ByteArray {
+    /**
+     * Кадр с текущей яркостью разгорания. Входной массив не меняется.
+     *
+     * [hold] — кадры пока не доходят до ленты (после сна сеть открывается позже первых
+     * кадров с картинкой): разгорание стоит в начале и пойдёт с первого дошедшего кадра.
+     */
+    fun apply(rgb: ByteArray, nowMs: Long, hold: Boolean = false): ByteArray {
         val bright = !isDark(rgb)
         if (bright && mArmed) {
             val last = mLastFrameMs
@@ -72,6 +77,7 @@ class FadeIn(
         mLastBright = bright
         mLastFrameMs = nowMs
 
+        if (hold && mStartMs >= 0) mStartMs = nowMs
         val start = mStartMs
         if (start < 0) return rgb
         val t = (nowMs - start).toFloat() / durationMs
