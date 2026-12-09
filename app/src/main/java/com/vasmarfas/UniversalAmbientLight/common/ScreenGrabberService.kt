@@ -1079,14 +1079,20 @@ class ScreenGrabberService : Service() {
         val prefs = Preferences(this)
         val options = buildAppOptions(prefs)
 
-        val cornersStr = prefs.getString(R.string.pref_key_camera_corners, null)
-        val corners = CameraEncoder.parseCornersString(cornersStr)
+        val fullFrame = prefs.getBoolean(R.string.pref_key_camera_full_frame)
+        val corners = if (fullFrame) {
+            CameraEncoder.FULL_FRAME_CORNERS
+        } else {
+            CameraEncoder.parseCornersString(prefs.getString(R.string.pref_key_camera_corners, null))
+        }
 
         val encoder = CameraEncoder(
             this,
             newGate(),
             options,
-            corners
+            corners,
+            CameraCatalog.preferredId(prefs),
+            fullFrame
         )
         mActiveBackend = encoder
         encoder.start()
@@ -1711,6 +1717,11 @@ class ScreenGrabberService : Service() {
         )
         val outputKeys = OUTPUT_KEYS.map { getString(it) }.toSet()
         val captureKeys = CAPTURE_KEYS.map { getString(it) }.toSet()
+        // Пересоздают только камерный захват: захват экрана от них не зависит
+        val cameraKeys = setOf(
+            getString(R.string.pref_key_camera_id),
+            getString(R.string.pref_key_camera_full_frame),
+        )
         val legacyLayoutKeys = setOf(
             getString(R.string.pref_key_x_led),
             getString(R.string.pref_key_y_led),
@@ -1760,7 +1771,7 @@ class ScreenGrabberService : Service() {
                 // Остальное вступало в силу только после ручного перезапуска подсветки; с
                 // телефона правят посреди фильма, и ждать перезапуска там некому
                 val output = key in outputKeys
-                val capture = key in captureKeys
+                val capture = key in captureKeys || key in cameraKeys && mActiveBackend is CameraEncoder
                 val session = key in sessionKeys || soundRestart
                 val extra = ExtraOutputs.isOutputKey(key)
                 if (output || capture || session || extra) {

@@ -11,6 +11,7 @@ import android.provider.Settings
 import android.util.Log
 import androidx.core.content.edit
 import com.vasmarfas.UniversalAmbientLight.R
+import com.vasmarfas.UniversalAmbientLight.common.util.CameraChoice
 import com.vasmarfas.UniversalAmbientLight.common.util.ExtraOutputs
 import com.vasmarfas.UniversalAmbientLight.common.util.Preferences
 import org.json.JSONArray
@@ -57,6 +58,8 @@ object RemoteSession {
         val features: Set<String> = emptySet(),
         /** ТВ видит, какое приложение на экране, - работает задержка по приложениям. */
         val usageAccess: Boolean = false,
+        /** Камеры ТВ для источника camera, null у версий без выбора камеры. */
+        val cameras: List<CameraChoice.Entry>? = null,
     )
 
     data class Snapshot(
@@ -532,7 +535,17 @@ object RemoteSession {
             projectMedia = caps.optBoolean("projectMedia"),
             overlay = caps.optBoolean("overlay"),
             features = (0 until features.length()).map { features.optString(it) }.toSet(),
-            usageAccess = caps.optBoolean("usageAccess")
+            usageAccess = caps.optBoolean("usageAccess"),
+            cameras = caps.optJSONArray("cameras")?.let { cameras ->
+                (0 until cameras.length()).mapNotNull { index ->
+                    val camera = cameras.optJSONObject(index) ?: return@mapNotNull null
+                    CameraChoice.Entry(
+                        camera.optString("id"),
+                        camera.optInt("facing", -1),
+                        camera.optInt("fov", 0).takeIf { it > 0 }
+                    )
+                }
+            }
         )
     }
 

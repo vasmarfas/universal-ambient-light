@@ -244,10 +244,29 @@ fun ListPreference(
     onValueChange: ((String) -> Unit)? = null,
     recomposeKey: Any? = null,
     disabledIndices: Set<Int> = emptySet(),
-) {
-    val entries = stringArrayResource(entriesRes)
-    val entryValues = stringArrayResource(entryValuesRes)
+) = ListPreference(
+    prefs = prefs,
+    keyRes = keyRes,
+    title = title,
+    entries = stringArrayResource(entriesRes).asList(),
+    entryValues = stringArrayResource(entryValuesRes).asList(),
+    onValueChange = onValueChange,
+    recomposeKey = recomposeKey,
+    disabledIndices = disabledIndices,
+)
 
+/** То же, но пункты известны только во время работы, например список камер устройства. */
+@Composable
+fun ListPreference(
+    prefs: Preferences,
+    keyRes: Int,
+    title: String,
+    entries: List<String>,
+    entryValues: List<String>,
+    onValueChange: ((String) -> Unit)? = null,
+    recomposeKey: Any? = null,
+    disabledIndices: Set<Int> = emptySet(),
+) {
     fun readValue() =
         prefs.getString(keyRes) ?: prefs.getDefaultString(keyRes) ?: entryValues.firstOrNull() ?: ""
 

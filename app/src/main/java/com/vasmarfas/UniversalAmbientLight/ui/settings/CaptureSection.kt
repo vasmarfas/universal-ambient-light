@@ -36,13 +36,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.vasmarfas.UniversalAmbientLight.common.AccessibilityCaptureService
+import com.vasmarfas.UniversalAmbientLight.common.CameraCatalog
 import com.vasmarfas.UniversalAmbientLight.common.MtkThalCaptureEncoder
 import com.vasmarfas.UniversalAmbientLight.common.remote.RemoteProtocol
 import com.vasmarfas.UniversalAmbientLight.common.remote.RemoteSession
 import com.vasmarfas.UniversalAmbientLight.common.util.AnalyticsHelper
+import com.vasmarfas.UniversalAmbientLight.common.util.CameraChoice
 import com.vasmarfas.UniversalAmbientLight.common.util.ColorProcessor
 import com.vasmarfas.UniversalAmbientLight.common.util.Preferences
 import com.vasmarfas.UniversalAmbientLight.R
+import com.vasmarfas.UniversalAmbientLight.ui.camera.cameraOptions
 import com.vasmarfas.UniversalAmbientLight.ui.remote.LocalRemote
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -173,14 +176,58 @@ internal fun ColumnScope.CaptureSection(prefs: Preferences, state: SettingsScree
             }
         }
 
-        // Настройка углов камеры (только когда выбран источник «камера»)
+        if (state.captureSource == "camera") {
+            // С телефона список берётся у ТВ, снимает его камера. Версия на ТВ без выбора
+            // камеры списка не присылает, тогда и пунктов нет
+            val cameras = if (remote == null) {
+                remember { CameraCatalog.list(context) }
+            } else {
+                remote.caps?.cameras
+            }
+            if (cameras != null) {
+                val options = remember(cameras) {
+                    cameraOptions(context, CameraChoice.selectable(cameras), CameraCatalog.preferredId(prefs))
+                }
+                ListPreference(
+                    prefs = prefs,
+                    keyRes = R.string.pref_key_camera_id,
+                    title = stringResource(R.string.pref_title_camera_id),
+                    entries = options.map { it.label },
+                    entryValues = options.map { it.id },
+                    onValueChange = {
+                        AnalyticsHelper.logSettingChanged(
+                            context,
+                            "camera_id",
+                            if (it == CameraChoice.AUTO) it else "manual"
+                        )
+                    }
+                )
+                CheckBoxPreference(
+                    prefs = prefs,
+                    keyRes = R.string.pref_key_camera_full_frame,
+                    title = stringResource(R.string.pref_title_camera_full_frame),
+                    summary = stringResource(R.string.pref_summary_camera_full_frame),
+                    onValueChange = {
+                        state.cameraFullFrame = it
+                        AnalyticsHelper.logSettingChanged(context, "camera_full_frame", it.toString())
+                    }
+                )
+            }
+        }
+
+        // Настройка углов камеры (только когда выбран источник camera). В режиме весь
+        // кадр углов нет, а экран остаётся предпросмотром с выбором камеры
         if (state.captureSource == "camera" && remote == null) {
             ClickablePreference(
-                title = stringResource(R.string.pref_title_camera_setup),
-                summary = stringResource(R.string.pref_summary_camera_setup),
+                title = stringResource(
+                    if (state.cameraFullFrame) R.string.pref_title_camera_preview else R.string.pref_title_camera_setup
+                ),
+                summary = stringResource(
+                    if (state.cameraFullFrame) R.string.pref_summary_camera_preview else R.string.pref_summary_camera_setup
+                ),
                 onClick = { onCameraSetupClick() }
             )
-        } else if (state.captureSource == "camera") {
+        } else if (state.captureSource == "camera" && !state.cameraFullFrame) {
             // Углы тянут по живому превью камеры ТВ — с телефона его не видно. Автопоиск
             // экрана в кадре работает и удалённо: камеру держит сервис на ТВ
             val detectStarted = stringResource(R.string.remote_detect_frame_started)

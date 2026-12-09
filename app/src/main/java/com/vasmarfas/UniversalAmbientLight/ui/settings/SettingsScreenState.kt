@@ -42,6 +42,9 @@ class SettingsScreenState(prefs: Preferences) {
 
     var currentPort by mutableStateOf(prefs.getString(R.string.pref_key_port) ?: "")
 
+    /** Весь кадр камеры без углов: пункты настройки углов тогда не нужны. */
+    var cameraFullFrame by mutableStateOf(prefs.getBoolean(R.string.pref_key_camera_full_frame))
+
     var colorProcessingEnabled by mutableStateOf(
         prefs.getBoolean(R.string.pref_key_color_processing_enabled, true)
     )

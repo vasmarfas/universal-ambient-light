@@ -301,6 +301,12 @@
          рассказать интерфейсу, почему экран не нашёлся. Значение с меткой времени, чтобы
          повтор той же причины тоже дошёл до слушателя. -->
     <string name="pref_key_camera_detect_result" translatable="false">pref_key_camera_detect_result</string>
+    <!-- id камеры Camera2 или auto: внешняя камера (HDMI-граббер), затем задняя -->
+    <string name="pref_key_camera_id" translatable="false">pref_key_camera_id</string>
+    <string name="pref_default_camera_id" translatable="false">auto</string>
+    <!-- Весь кадр камеры на ленту без углов: для HDMI-граббера -->
+    <string name="pref_key_camera_full_frame" translatable="false">pref_key_camera_full_frame</string>
+    <bool name="pref_default_camera_full_frame" translatable="false">false</bool>
 
 
     <!-- Camera auto-sleep -->

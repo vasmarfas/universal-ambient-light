@@ -1,6 +1,7 @@
 package com.vasmarfas.UniversalAmbientLight.common.util
 
 import android.graphics.Matrix
+import java.nio.ByteBuffer
 
 /**
  * Геометрия камерного захвата, вынесенная из энкодера: чистые преобразования координат
@@ -154,6 +155,58 @@ object CameraGeometry {
         out[1] = (minY + insetY).toInt().coerceIn(0, height - 1)
         out[2] = (maxX - insetX).toInt().coerceIn(out[0], width - 1)
         out[3] = (maxY - insetY).toInt().coerceIn(out[1], height - 1)
+    }
+
+    /**
+     * Уменьшает кадр RGBA целиком до [outWidth]x[outHeight] пикселей RGB выборкой из центров
+     * ячеек с учётом поворота сенсора. Режим весь кадр обходится без Bitmap и перспективы:
+     * на кадре 720p от граббера полная конвертация стоила бы в разы дороже самой выборки.
+     */
+    fun sampleFullFrame(
+        src: ByteBuffer,
+        rowStride: Int,
+        width: Int,
+        height: Int,
+        rotation: Int,
+        out: ByteArray,
+        outWidth: Int,
+        outHeight: Int,
+    ) {
+        val limit = src.limit()
+        var i = 0
+        for (oy in 0 until outHeight) {
+            val v = (oy + 0.5f) / outHeight
+            for (ox in 0 until outWidth) {
+                val u = (ox + 0.5f) / outWidth
+                // Точка экрана в координатах буфера, обратное к rawToDisplayCorners
+                val rawU = when (rotation) {
+                    90 -> v
+                    180 -> 1f - u
+                    270 -> 1f - v
+                    else -> u
+                }
+                val rawV = when (rotation) {
+                    90 -> 1f - u
+                    180 -> 1f - v
+                    270 -> u
+                    else -> v
+                }
+                val x = (rawU * width).toInt().coerceIn(0, width - 1)
+                val y = (rawV * height).toInt().coerceIn(0, height - 1)
+                val index = y * rowStride + x * 4
+                // На части устройств строки дополнены и выходят за конец буфера
+                if (index + 2 < limit) {
+                    out[i] = src.get(index)
+                    out[i + 1] = src.get(index + 1)
+                    out[i + 2] = src.get(index + 2)
+                } else {
+                    out[i] = 0
+                    out[i + 1] = 0
+                    out[i + 2] = 0
+                }
+                i += 3
+            }
+        }
     }
 
     /** Средняя по модулю разница яркости между двумя сетками замеров. */

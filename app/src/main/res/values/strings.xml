@@ -113,6 +113,24 @@
   <string name="camera_permission_required">Camera permission is required for camera capture mode</string>
   <string name="camera_grant_permission">Grant Permission</string>
   <string name="camera_capturing_status">Camera is capturing…</string>
+  <string name="pref_title_camera_id">Camera</string>
+  <string name="camera_choice_auto_now">Automatic: %1$s</string>
+  <string name="camera_choice_auto_none">Automatic: no camera found</string>
+  <string name="camera_facing_external">External camera or HDMI grabber</string>
+  <string name="camera_facing_back">Back camera</string>
+  <string name="camera_facing_front">Front camera</string>
+  <string name="camera_facing_unknown">Camera</string>
+  <string name="camera_entry">%1$s (id %2$s)</string>
+  <string name="camera_entry_fov">%1$s, %2$d° (id %3$s)</string>
+  <string name="camera_entry_missing">Camera id %1$s (not connected)</string>
+  <string name="camera_bound_info">%1$s, %2$dx%3$d</string>
+  <string name="pref_title_camera_full_frame">Whole frame (HDMI grabber)</string>
+  <string name="pref_summary_camera_full_frame">The whole camera frame goes to the LEDs without corners and perspective correction. For an HDMI grabber or a camera that sees only the screen.</string>
+  <string name="pref_title_camera_preview">Camera preview</string>
+  <string name="pref_summary_camera_preview">Check the picture and switch the camera</string>
+  <string name="camera_full_frame_instruction">The whole frame goes to the LEDs, corners are not used</string>
+  <string name="camera_external_hint">This is an external camera. If it is an HDMI grabber, turn on Whole frame in the camera menu.</string>
+  <string name="camera_choose">Choose camera</string>
   <!-- Capture Method -->
   <string name="pref_title_capture_method">Capture Method</string>
   <string-array name="pref_list_capture_method">

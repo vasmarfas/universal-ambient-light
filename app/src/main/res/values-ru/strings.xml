@@ -113,6 +113,24 @@
   <string name="camera_permission_required">Для режима камеры необходимо разрешение на использование камеры</string>
   <string name="camera_grant_permission">Дать разрешение</string>
   <string name="camera_capturing_status">Камера захватывает…</string>
+  <string name="pref_title_camera_id">Камера</string>
+  <string name="camera_choice_auto_now">Автоматически: %1$s</string>
+  <string name="camera_choice_auto_none">Автоматически: камера не найдена</string>
+  <string name="camera_facing_external">Внешняя камера или HDMI-граббер</string>
+  <string name="camera_facing_back">Задняя камера</string>
+  <string name="camera_facing_front">Фронтальная камера</string>
+  <string name="camera_facing_unknown">Камера</string>
+  <string name="camera_entry">%1$s (id %2$s)</string>
+  <string name="camera_entry_fov">%1$s, %2$d° (id %3$s)</string>
+  <string name="camera_entry_missing">Камера id %1$s (не подключена)</string>
+  <string name="camera_bound_info">%1$s, %2$dx%3$d</string>
+  <string name="pref_title_camera_full_frame">Весь кадр (HDMI-граббер)</string>
+  <string name="pref_summary_camera_full_frame">Кадр камеры целиком идёт на ленту, без углов и перспективной коррекции. Для HDMI-граббера или камеры, которая видит только экран.</string>
+  <string name="pref_title_camera_preview">Предпросмотр камеры</string>
+  <string name="pref_summary_camera_preview">Проверить картинку и переключить камеру</string>
+  <string name="camera_full_frame_instruction">На ленту идёт весь кадр, углы не используются</string>
+  <string name="camera_external_hint">Это внешняя камера. Если это HDMI-граббер, включите Весь кадр в меню камеры.</string>
+  <string name="camera_choose">Выбрать камеру</string>
   <!-- Capturing settings -->
   <!-- Capture Method -->
   <string name="pref_title_capture_method">Метод захвата</string>

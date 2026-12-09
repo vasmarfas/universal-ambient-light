@@ -3,6 +3,7 @@ package com.vasmarfas.UniversalAmbientLight.common.util
 import android.app.ActivityManager
 import android.app.AppOpsManager
 import android.content.Context
+import android.hardware.camera2.CameraMetadata
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.opengl.EGL14
@@ -12,6 +13,7 @@ import android.os.Build
 import android.os.Process
 import android.provider.Settings
 import com.vasmarfas.UniversalAmbientLight.BuildConfig
+import com.vasmarfas.UniversalAmbientLight.common.CameraCatalog
 import java.io.File
 import java.util.Locale
 
@@ -39,6 +41,7 @@ object DebugInfoHelper {
         appendMemoryInfo(sb, context)
         appendGpuInfo(sb)
         appendHardwareCodecs(sb)
+        appendCameras(sb, context)
 
         sb.append("=== PERMISSIONS ===\n")
         sb.append("Overlay (Settings): ${Settings.canDrawOverlays(context)}\n")
@@ -211,6 +214,23 @@ object DebugInfoHelper {
             if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
             EGL14.eglTerminate(display)
         }
+    }
+
+    // Внешняя камера здесь означает и USB HDMI-граббер на приставке
+    private fun appendCameras(sb: StringBuilder, context: Context) {
+        sb.append("=== CAMERAS ===\n")
+        val cameras = CameraCatalog.list(context)
+        if (cameras.isEmpty()) sb.append("None\n")
+        for (camera in cameras) {
+            val facing = when (camera.facing) {
+                CameraMetadata.LENS_FACING_FRONT -> "front"
+                CameraMetadata.LENS_FACING_BACK -> "back"
+                CameraMetadata.LENS_FACING_EXTERNAL -> "external"
+                else -> camera.facing.toString()
+            }
+            sb.append("id=${camera.id} facing=$facing fov=${camera.fovDegrees ?: "n/a"}\n")
+        }
+        sb.append("\n")
     }
 
     // ── Видеокодеки и аппаратное кодирование ────────────────────────────────

@@ -8,9 +8,9 @@ import android.util.Size
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -37,15 +37,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -73,6 +79,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -80,7 +87,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.vasmarfas.UniversalAmbientLight.R
+import com.vasmarfas.UniversalAmbientLight.common.CameraCatalog
 import com.vasmarfas.UniversalAmbientLight.common.CameraEncoder
+import com.vasmarfas.UniversalAmbientLight.common.util.CameraChoice
 import com.vasmarfas.UniversalAmbientLight.common.util.Preferences
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -98,6 +107,15 @@ fun CameraSetupScreen(onBackClick: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { Preferences(context) }
     val lifecycleOwner = LocalLifecycleOwner.current
+
+    // Камера и режим сохраняются сразу при выборе, как в настройках: превью тут же
+    // переключается, а идущий захват сервис перезапускает сам
+    val cameras = remember { CameraCatalog.list(context) }
+    var cameraId by remember { mutableStateOf(CameraCatalog.preferredId(prefs)) }
+    var fullFrame by remember { mutableStateOf(prefs.getBoolean(R.string.pref_key_camera_full_frame)) }
+    var showCameraMenu by remember { mutableStateOf(false) }
+    var boundCamera by remember { mutableStateOf<CameraChoice.Entry?>(null) }
+    var boundSize by remember { mutableStateOf<Size?>(null) }
 
     // Состояние разрешения на камеру, меняется по ходу работы
     var hasCameraPermission by remember {
@@ -186,7 +204,15 @@ fun CameraSetupScreen(onBackClick: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.camera_setup_title)) },
+                title = {
+                    Text(
+                        stringResource(
+                            if (fullFrame) R.string.pref_title_camera_preview else R.string.camera_setup_title
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
                         Icon(
@@ -196,7 +222,44 @@ fun CameraSetupScreen(onBackClick: () -> Unit) {
                     }
                 },
                 actions = {
-                    IconButton(
+                    Box {
+                        IconButton(onClick = { showCameraMenu = true }) {
+                            Icon(
+                                Icons.Default.Cameraswitch,
+                                contentDescription = stringResource(R.string.camera_choose)
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showCameraMenu,
+                            onDismissRequest = { showCameraMenu = false }
+                        ) {
+                            cameraOptions(context, CameraChoice.selectable(cameras), cameraId).forEach { option ->
+                                DropdownMenuItem(
+                                    text = { Text(option.label) },
+                                    leadingIcon = {
+                                        RadioButton(selected = option.id == cameraId, onClick = null)
+                                    },
+                                    onClick = {
+                                        cameraId = option.id
+                                        prefs.putString(R.string.pref_key_camera_id, option.id)
+                                        showCameraMenu = false
+                                    }
+                                )
+                            }
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.pref_title_camera_full_frame)) },
+                                leadingIcon = { Checkbox(checked = fullFrame, onCheckedChange = null) },
+                                onClick = {
+                                    fullFrame = !fullFrame
+                                    prefs.putBoolean(R.string.pref_key_camera_full_frame, fullFrame)
+                                    showCameraMenu = false
+                                }
+                            )
+                        }
+                    }
+                    // Углов в режиме весь кадр нет: ни искать, ни сбрасывать, ни сохранять нечего
+                    if (!fullFrame) IconButton(
                         enabled = !autoDetect.detecting,
                         onClick = { autoDetect.start() }
                     ) {
@@ -213,7 +276,7 @@ fun CameraSetupScreen(onBackClick: () -> Unit) {
                             )
                         }
                     }
-                    IconButton(onClick = {
+                    if (!fullFrame) IconButton(onClick = {
                         topLeft = Offset(0.1f, 0.1f)
                         topRight = Offset(0.9f, 0.1f)
                         bottomRight = Offset(0.9f, 0.9f)
@@ -224,7 +287,7 @@ fun CameraSetupScreen(onBackClick: () -> Unit) {
                             contentDescription = stringResource(R.string.camera_setup_reset)
                         )
                     }
-                    IconButton(onClick = {
+                    if (!fullFrame) IconButton(onClick = {
                         val cornersArray = floatArrayOf(
                             topLeft.x, topLeft.y,
                             topRight.x, topRight.y,
@@ -278,11 +341,20 @@ fun CameraSetupScreen(onBackClick: () -> Unit) {
                     }
                 }
             } else {
-                CameraPreviewView(lifecycleOwner, autoDetect.analyzer)
+                CameraPreviewView(
+                    lifecycleOwner = lifecycleOwner,
+                    analyzer = autoDetect.analyzer,
+                    cameraId = cameraId,
+                    wholeFrame = fullFrame,
+                    onBound = { camera, size ->
+                        boundCamera = cameras.firstOrNull { it.id == camera.id } ?: camera
+                        boundSize = size
+                    }
+                )
 
                 // Слой с углами и перетаскиванием. Canvas объявлен здесь же, чтобы pointerInput
                 // всегда читал свежие значения MutableState, а не устаревшее замыкание.
-                Canvas(
+                if (!fullFrame) Canvas(
                     modifier = Modifier
                         .fillMaxSize()
                         .pointerInput(Unit) {
@@ -345,11 +417,32 @@ fun CameraSetupScreen(onBackClick: () -> Unit) {
                         )
                         .padding(horizontal = 20.dp, vertical = 12.dp)
                 ) {
-                    Text(
-                        text = stringResource(R.string.camera_setup_instruction),
-                        color = Color.White,
-                        fontSize = 14.sp
-                    )
+                    Column {
+                        boundCamera?.let { camera ->
+                            val label = cameraLabel(context, camera)
+                            val size = boundSize
+                            Text(
+                                text = if (size != null) {
+                                    stringResource(R.string.camera_bound_info, label, size.width, size.height)
+                                } else {
+                                    label
+                                },
+                                color = Color.White.copy(alpha = 0.7f),
+                                fontSize = 12.sp
+                            )
+                        }
+                        Text(
+                            text = stringResource(
+                                when {
+                                    fullFrame -> R.string.camera_full_frame_instruction
+                                    boundCamera?.isExternal == true -> R.string.camera_external_hint
+                                    else -> R.string.camera_setup_instruction
+                                }
+                            ),
+                            color = Color.White,
+                            fontSize = 14.sp
+                        )
+                    }
                 }
             }
         }
@@ -439,25 +532,34 @@ private fun DrawScope.drawCornersOverlay(
  * Привязывает только use case Preview и НЕ вызывает unbindAll(), чтобы ImageAnalysis
  * из CameraEncoder в сервисе продолжал работать. При уходе composable из композиции
  * отвязывается только наш Preview.
+ *
+ * @param cameraId камера из настройки, выбирается так же, как в сервисе захвата.
+ * @param wholeFrame показать кадр целиком с полями: в режиме весь кадр на ленту идёт всё,
+ *   и обрезка по краям превью скрыла бы часть того, что видит лента.
+ * @param onBound какую камеру открыла CameraX и в каком разрешении идёт превью.
  */
 @Composable
 fun CameraPreviewView(
     lifecycleOwner: androidx.lifecycle.LifecycleOwner = LocalLifecycleOwner.current,
     analyzer: ImageAnalysis.Analyzer? = null,
+    cameraId: String = CameraChoice.AUTO,
+    wholeFrame: Boolean = false,
+    onBound: ((CameraChoice.Entry, Size?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
 
     val previewView = remember {
         PreviewView(context).apply {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-            scaleType = PreviewView.ScaleType.FILL_CENTER
         }
     }
+    previewView.scaleType =
+        if (wholeFrame) PreviewView.ScaleType.FIT_CENTER else PreviewView.ScaleType.FILL_CENTER
 
     // ImageAnalysis привязывается отдельным эффектом и только на время автоподстройки:
     // держать его постоянно значит впустую гонять камеру, пока пользователь просто смотрит
     // на превью. Preview при этом не перепривязывается и не моргает.
-    DisposableEffect(lifecycleOwner, analyzer) {
+    DisposableEffect(lifecycleOwner, analyzer, cameraId) {
         val target = analyzer
         var analysisUseCase: ImageAnalysis? = null
         var boundProvider: ProcessCameraProvider? = null
@@ -493,7 +595,7 @@ fun CameraPreviewView(
                     analysisUseCase = analysis
                     provider.bindToLifecycle(
                         lifecycleOwner,
-                        CameraSelector.DEFAULT_BACK_CAMERA,
+                        CameraCatalog.selector(cameraId),
                         analysis
                     )
                 } catch (e: Exception) {
@@ -516,7 +618,7 @@ fun CameraPreviewView(
         }
     }
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, cameraId, wholeFrame) {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
         var previewUseCase: Preview? = null
         var boundProvider: ProcessCameraProvider? = null
@@ -527,17 +629,31 @@ fun CameraPreviewView(
                 if (disposed) return@addListener
                 val provider = cameraProviderFuture.get()
                 boundProvider = provider
-                val preview = Preview.Builder().build().also {
+                val builder = Preview.Builder()
+                // Захват в режиме весь кадр идёт 16:9, превью должно показать тот же кадр
+                if (wholeFrame) {
+                    builder.setResolutionSelector(
+                        ResolutionSelector.Builder()
+                            .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
+                            .build()
+                    )
+                }
+                val preview = builder.build().also {
                     it.surfaceProvider = previewView.surfaceProvider
                 }
                 previewUseCase = preview
 
-                // Привязываем только свой Preview — unbindAll() вызывать нельзя
-                provider.bindToLifecycle(
+                // Привязываем только свой Preview: unbindAll() вызывать нельзя
+                val camera = provider.bindToLifecycle(
                     lifecycleOwner,
-                    CameraSelector.DEFAULT_BACK_CAMERA,
+                    CameraCatalog.selector(cameraId),
                     preview
                 )
+                val bound = CameraCatalog.describe(camera.cameraInfo)
+                // PreviewView зеркалит фронтальную камеру, а ImageAnalysis отдаёт кадр без отражения.
+                // Убираем зеркало на превью, чтобы углы и предпросмотр совпадали с тем, что идёт на ленту.
+                previewView.scaleX = if (bound.isFront) -1f else 1f
+                onBound?.invoke(bound, preview.resolutionInfo?.resolution)
             } catch (e: Exception) {
                 Log.e(TAG, "Camera bind failed", e)
             }
@@ -599,17 +715,24 @@ fun CameraPreviewBackground(isCapturing: Boolean = false) {
 
     // Углы перечитываются на лету: их меняет и экран настройки, и автоподстройка — в том
     // числе из сервиса, — а результат должен быть виден здесь сразу, без захода в настройки.
+    // Камера и режим весь кадр так же: превью должно смотреть туда же, куда захват.
     var corners by remember {
         mutableStateOf(
             CameraEncoder.parseCornersString(prefs.getString(R.string.pref_key_camera_corners, null))
         )
     }
+    var cameraId by remember { mutableStateOf(CameraCatalog.preferredId(prefs)) }
+    var fullFrame by remember { mutableStateOf(prefs.getBoolean(R.string.pref_key_camera_full_frame)) }
     val cornersKey = stringResource(R.string.pref_key_camera_corners)
+    val cameraIdKey = stringResource(R.string.pref_key_camera_id)
+    val fullFrameKey = stringResource(R.string.pref_key_camera_full_frame)
     DisposableEffect(cornersKey) {
         val store = Preferences.defaultSharedPreferences(context)
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { changed, key ->
-            if (key == cornersKey) {
-                corners = CameraEncoder.parseCornersString(changed.getString(key, null))
+            when (key) {
+                cornersKey -> corners = CameraEncoder.parseCornersString(changed.getString(key, null))
+                cameraIdKey -> cameraId = CameraCatalog.preferredId(prefs)
+                fullFrameKey -> fullFrame = prefs.getBoolean(R.string.pref_key_camera_full_frame)
             }
         }
         store.registerOnSharedPreferenceChangeListener(listener)
@@ -627,7 +750,7 @@ fun CameraPreviewBackground(isCapturing: Boolean = false) {
     Box(modifier = Modifier.fillMaxSize()) {
         if (!isCapturing && hasCameraPermission) {
             // Живое превью камеры (для калибровки до запуска)
-            CameraPreviewView()
+            CameraPreviewView(cameraId = cameraId, wholeFrame = fullFrame)
         } else {
             // Тёмный фон: либо камеру занял сервис, либо нет разрешения
             Spacer(
@@ -638,7 +761,7 @@ fun CameraPreviewBackground(isCapturing: Boolean = false) {
         }
 
         // Углы только для просмотра, без перетаскивания
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        if (!fullFrame) Canvas(modifier = Modifier.fillMaxSize()) {
             drawCornersOverlay(topLeft, topRight, bottomRight, bottomLeft)
         }
 

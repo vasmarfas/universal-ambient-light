@@ -12,6 +12,7 @@ import androidx.core.content.edit
 import com.vasmarfas.UniversalAmbientLight.BuildConfig
 import com.vasmarfas.UniversalAmbientLight.R
 import com.vasmarfas.UniversalAmbientLight.common.AccessibilityCaptureService
+import com.vasmarfas.UniversalAmbientLight.common.CameraCatalog
 import com.vasmarfas.UniversalAmbientLight.common.CaptureLauncher
 import com.vasmarfas.UniversalAmbientLight.common.ScreenGrabberService
 import com.vasmarfas.UniversalAmbientLight.common.network.OutputType
@@ -277,6 +278,12 @@ internal class RemoteHostHandler(
             .put("methods", JSONArray(CaptureLauncher.availableMethods(mContext)))
             .put("features", JSONArray(FEATURES))
             .put("usageAccess", ForegroundApp.hasAccess(mContext))
+            .put("cameras", JSONArray(CameraCatalog.list(mContext).map { camera ->
+                JSONObject()
+                    .put("id", camera.id)
+                    .put("facing", camera.facing)
+                    .put("fov", camera.fovDegrees ?: 0)
+            }))
     }
 
     private fun input(request: JSONObject): JSONObject = failing {

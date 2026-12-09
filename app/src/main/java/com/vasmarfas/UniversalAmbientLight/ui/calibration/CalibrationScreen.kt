@@ -10,7 +10,6 @@ import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
-import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
@@ -69,7 +68,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.vasmarfas.UniversalAmbientLight.R
+import com.vasmarfas.UniversalAmbientLight.common.CameraCatalog
 import com.vasmarfas.UniversalAmbientLight.common.remote.RemoteProtocol
+import com.vasmarfas.UniversalAmbientLight.common.util.CameraChoice
 import com.vasmarfas.UniversalAmbientLight.common.util.CameraGeometry
 import com.vasmarfas.UniversalAmbientLight.common.util.DelayProfiles
 import com.vasmarfas.UniversalAmbientLight.ui.remote.LocalRemote
@@ -426,12 +427,15 @@ private fun CameraBox(
                         }
                     }
                 }
+                // Телефон снимает ТВ и свет на стене задней камерой, внешняя и фронтальная идут
+                // запасными, чтобы на устройстве без задней камеры экран не оставался пустым
                 val bound = cameraProvider.bindToLifecycle(
                     lifecycleOwner,
-                    CameraSelector.DEFAULT_BACK_CAMERA,
+                    CameraCatalog.selector(CameraChoice.AUTO, CameraChoice.Order.CALIBRATION),
                     previewUseCase,
                     analysisUseCase
                 )
+                previewView.scaleX = if (CameraCatalog.describe(bound.cameraInfo).isFront) -1f else 1f
                 provider = cameraProvider
                 preview = previewUseCase
                 analysis = analysisUseCase

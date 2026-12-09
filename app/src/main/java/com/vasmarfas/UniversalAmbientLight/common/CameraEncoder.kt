@@ -9,9 +9,9 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.util.Size
-import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -22,6 +22,7 @@ import androidx.lifecycle.LifecycleRegistry
 import com.vasmarfas.UniversalAmbientLight.R
 import com.vasmarfas.UniversalAmbientLight.common.network.HyperionThread
 import com.vasmarfas.UniversalAmbientLight.common.util.AppOptions
+import com.vasmarfas.UniversalAmbientLight.common.util.CameraChoice
 import com.vasmarfas.UniversalAmbientLight.common.util.CameraFrameDetectionRun
 import com.vasmarfas.UniversalAmbientLight.common.util.CameraGeometry
 import com.vasmarfas.UniversalAmbientLight.common.util.CameraIdleDetector
@@ -43,6 +44,9 @@ class CameraEncoder(
     private val listener: HyperionThread.HyperionThreadListener,
     private val options: AppOptions,
     corners: FloatArray, // 8 floats: tl_x, tl_y, tr_x, tr_y, br_x, br_y, bl_x, bl_y (normalized 0..1)
+    private val cameraId: String = CameraChoice.AUTO,
+    // Весь кадр без перспективы: HDMI-граббер отдаёт ровно картинку ТВ, углы ему не нужны
+    private val fullFrame: Boolean = false,
 ) : LifecycleOwner, CaptureBackend {
 
     // --- Lifecycle для CameraX ---
@@ -256,14 +260,27 @@ class CameraEncoder(
         // Замена устаревшего setTargetResolution. Правило CLOSEST_HIGHER_THEN_LOWER —
         // то же, что подразумевал старый вызов; соотношение сторон CameraX по умолчанию
         // предпочитает 4:3, а 640x480 как раз 4:3, так что выбор камеры не меняется.
-        val resolutionSelector = ResolutionSelector.Builder()
-            .setResolutionStrategy(
-                ResolutionStrategy(
-                    Size(CAMERA_WIDTH, CAMERA_HEIGHT),
-                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+        // Граббер отдаёт картинку ТВ 16:9, ей нужен режим того же соотношения.
+        val resolutionSelector = if (fullFrame) {
+            ResolutionSelector.Builder()
+                .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
+                .setResolutionStrategy(
+                    ResolutionStrategy(
+                        Size(FULL_FRAME_WIDTH, FULL_FRAME_HEIGHT),
+                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                    )
                 )
-            )
-            .build()
+                .build()
+        } else {
+            ResolutionSelector.Builder()
+                .setResolutionStrategy(
+                    ResolutionStrategy(
+                        Size(CAMERA_WIDTH, CAMERA_HEIGHT),
+                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                    )
+                )
+                .build()
+        }
 
         val imageAnalysis = ImageAnalysis.Builder()
             .setResolutionSelector(resolutionSelector)
@@ -296,7 +313,7 @@ class CameraEncoder(
             imageProxy.close()
         }
 
-        val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
+        val cameraSelector = CameraCatalog.selector(cameraId)
 
         // Перепривязка камеры начинает новую сессию: судить о ней по старым кадрам нельзя.
         idleDetector?.reset()
@@ -304,11 +321,16 @@ class CameraEncoder(
         idleState = CameraIdleDetector.State.AWAKE
 
         try {
-            provider.bindToLifecycle(this, cameraSelector, imageAnalysis)
+            val camera = provider.bindToLifecycle(this, cameraSelector, imageAnalysis)
             mRunning = true
             mCapturing = true
             listener.sendStatus(true)
-            Log.i(TAG, "Camera bound successfully")
+            val bound = CameraCatalog.describe(camera.cameraInfo)
+            Log.i(
+                TAG,
+                "Camera bound: id=${bound.id} facing=${bound.facing} wanted=$cameraId " +
+                    "fullFrame=$fullFrame size=${imageAnalysis.resolutionInfo?.resolution}"
+            )
         } catch (e: Exception) {
             Log.e(TAG, "Failed to bind camera", e)
         }
@@ -334,6 +356,40 @@ class CameraEncoder(
         // Автосон: пока телевизору нечего показать, всё, что ниже, пропускается
         if (!updateIdleState(buffer, rowStride)) return
 
+        val rgbSize = outputWidth * outputHeight * 3
+        var rgb = rgbBuffer
+        if (rgb == null || rgb.size < rgbSize) {
+            rgb = ByteArray(rgbSize)
+            rgbBuffer = rgb
+        }
+
+        if (fullFrame) {
+            CameraGeometry.sampleFullFrame(
+                buffer, rowStride, width, height, rotation, rgb, outputWidth, outputHeight
+            )
+        } else {
+            correctPerspective(buffer, rowStride, width, height, srcPts, rgb)
+        }
+
+        ColorProcessor.processRgbData(rgb, options)
+
+        // Отправка кадра с необязательной обрезкой чёрных полос
+        val cropped =
+            mBorderCropper.applyForEncoder(rgb, outputWidth, outputHeight, options)
+        lastSentWidth = cropped.width
+        lastSentHeight = cropped.height
+        listener.sendFrame(cropped.rgb, cropped.width, cropped.height)
+    }
+
+    /** Вырезает четырёхугольник [srcPts] из кадра и растягивает его на весь выход, RGB в [rgb]. */
+    private fun correctPerspective(
+        buffer: ByteBuffer,
+        rowStride: Int,
+        width: Int,
+        height: Int,
+        srcPts: FloatArray,
+        rgb: ByteArray,
+    ) {
         val totalBytes = rowStride * height
         var rgba = rgbaBytes
         if (rgba == null || rgba.size < totalBytes) {
@@ -388,28 +444,12 @@ class CameraEncoder(
         val pixels = outPixels ?: IntArray(outputWidth * outputHeight).also { outPixels = it }
         corrected.getPixels(pixels, 0, outputWidth, 0, 0, outputWidth, outputHeight)
 
-        val rgbSize = outputWidth * outputHeight * 3
-        var rgb = rgbBuffer
-        if (rgb == null || rgb.size < rgbSize) {
-            rgb = ByteArray(rgbSize)
-            rgbBuffer = rgb
-        }
-
         var idx = 0
         for (pixel in pixels) {
             rgb[idx++] = ((pixel shr 16) and 0xFF).toByte() // R
             rgb[idx++] = ((pixel shr 8) and 0xFF).toByte()  // G
             rgb[idx++] = (pixel and 0xFF).toByte()           // B
         }
-
-        ColorProcessor.processRgbData(rgb, options)
-
-        // Отправка кадра с необязательной обрезкой чёрных полос
-        val cropped =
-            mBorderCropper.applyForEncoder(rgb, outputWidth, outputHeight, options)
-        lastSentWidth = cropped.width
-        lastSentHeight = cropped.height
-        listener.sendFrame(cropped.rgb, cropped.width, cropped.height)
     }
 
     // ======================== Геометрия ========================
@@ -443,6 +483,10 @@ class CameraEncoder(
 
     /** Запускает (или перезапускает) поиск экрана — при старте захвата и по кнопке в UI. */
     fun requestFrameDetection() {
+        if (fullFrame) {
+            Log.i(TAG, "Auto frame detection ignored: whole frame mode uses no corners")
+            return
+        }
         // Окно открывается с первым кадром анализа, а не здесь: между запросом и первым
         // кадром лежит открытие камеры (до полутора секунд на старых устройствах), и
         // открытое заранее окно потеряло бы на этом свою первую половину.
@@ -675,6 +719,8 @@ class CameraEncoder(
         private const val DEBUG = false
         private const val CAMERA_WIDTH = 640
         private const val CAMERA_HEIGHT = 480
+        private const val FULL_FRAME_WIDTH = 640
+        private const val FULL_FRAME_HEIGHT = 360
         private const val CLEAR_FRAMES = 5
         private const val CLEAR_DELAY_MS = 100L
 
@@ -692,6 +738,9 @@ class CameraEncoder(
         private const val IDLE_FRAME_INTERVAL_MS = 200L
 
         private const val MAX_DEVIATION = 255
+
+        /** Углы на весь кадр для режима HDMI-граббера: TL, TR, BR, BL. */
+        val FULL_FRAME_CORNERS = floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f)
 
         /** Разбор строки углов "x1,y1,x2,y2,x3,y3,x4,y4" → FloatArray(8) */
         fun parseCornersString(str: String?): FloatArray {

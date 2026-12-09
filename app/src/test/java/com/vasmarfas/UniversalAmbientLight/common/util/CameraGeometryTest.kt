@@ -3,6 +3,7 @@ package com.vasmarfas.UniversalAmbientLight.common.util
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.nio.ByteBuffer
 
 class CameraGeometryTest {
 
@@ -102,6 +103,33 @@ class CameraGeometryTest {
     fun `mean deviation of identical grids is zero`() {
         val samples = intArrayOf(10, 20, 30, 40)
         assertEquals(0, CameraGeometry.meanDeviation(samples, samples))
+    }
+
+    @Test
+    fun `whole frame sampling takes pixels from the centers of the output cells`() {
+        val out = ByteArray(2 * 3)
+        CameraGeometry.sampleFullFrame(gradient(), 4 * 4, 4, 2, rotation = 0, out, 2, 1)
+        // Красный канал пикселя (x, y) в кадре равен 10 * x + y
+        assertArrayEquals(byteArrayOf(11, 0, 0, 31, 0, 0), out)
+    }
+
+    @Test
+    fun `whole frame sampling follows a quarter turn of the sensor`() {
+        val out = ByteArray(2 * 3)
+        CameraGeometry.sampleFullFrame(gradient(), 4 * 4, 4, 2, rotation = 90, out, 2, 1)
+        // Левая половина экрана после поворота на 90 градусов лежит внизу буфера
+        assertArrayEquals(byteArrayOf(21, 0, 0, 20, 0, 0), out)
+    }
+
+    /** Кадр RGBA 4x2, красный канал пикселя (x, y) равен 10 * x + y. */
+    private fun gradient(): ByteBuffer {
+        val bytes = ByteArray(4 * 2 * 4)
+        for (y in 0 until 2) {
+            for (x in 0 until 4) {
+                bytes[(y * 4 + x) * 4] = (10 * x + y).toByte()
+            }
+        }
+        return ByteBuffer.wrap(bytes)
     }
 
     private companion object {
