@@ -17,6 +17,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.util.Log
@@ -37,6 +38,8 @@ import com.vasmarfas.UniversalAmbientLight.common.util.AnalyticsHelper
 import com.vasmarfas.UniversalAmbientLight.common.util.AppOptions
 import com.vasmarfas.UniversalAmbientLight.common.util.DelayProfiles
 import com.vasmarfas.UniversalAmbientLight.common.util.ExtraOutputs
+import com.vasmarfas.UniversalAmbientLight.common.util.FadeIn
+import com.vasmarfas.UniversalAmbientLight.common.util.FadeOut
 import com.vasmarfas.UniversalAmbientLight.common.util.ForegroundApp
 import com.vasmarfas.UniversalAmbientLight.common.util.LedLayout
 import com.vasmarfas.UniversalAmbientLight.common.util.LocalNetworkAccess
@@ -119,6 +122,15 @@ class ScreenGrabberService : Service() {
     private var mDarkFrame: ByteArray? = null
     private val mEndCalibration = Runnable { setCalibrating(false) }
 
+    // Засыпание ТВ видно по isInteractive примерно за секунду до SCREEN_OFF
+    private val mPower by lazy { getSystemService(POWER_SERVICE) as? PowerManager }
+
+    // Лента разгорается плавно после запуска захвата экрана и после сна ТВ, а не вспыхивает
+    private val mFadeIn = FadeIn()
+
+    // Лента плавно гаснет с начала засыпания ТВ, а не ждёт SCREEN_OFF
+    private val mFadeOut = FadeOut()
+
     // Таймер сна: подсветка выключается сама, как будто её выключили кнопкой
     private val mSleep = Runnable {
         Log.i(TAG, "Sleep timer elapsed, turning the lighting off")
@@ -153,7 +165,22 @@ class ScreenGrabberService : Service() {
                 mOutput?.sendFrame(dark, width, height)
                 return
             }
-            mOutput?.sendFrame(data, width, height)
+            // Разгорание и угасание только для захвата экрана. Автоподбор задержки меряет свет
+            // ленты — они исказили бы замер
+            val frame = if (mCaptureSource != "screen" || mCalibrating) {
+                data
+            } else {
+                val now = SystemClock.uptimeMillis()
+                // Захват отдаёт картинку и после выключения экрана, если видео стоит на паузе, а
+                // сеть закрывается сразу после SCREEN_OFF. Последний дошедший кадр WLED держит
+                // несколько секунд, поэтому с начала засыпания лента плавно гаснет до чёрного
+                val asleep = mPower?.isInteractive == false
+                // Пока сеть после сна закрыта, разгорание ждёт: иначе его начало прошло бы
+                // впустую и лента вспыхивала бы сразу на заметной яркости
+                val held = mHyperionThread?.isSendBlocked() == true
+                mFadeIn.apply(mFadeOut.apply(data, now, asleep), now, held)
+            }
+            mOutput?.sendFrame(frame, width, height)
         }
 
         override fun clear() {
@@ -334,6 +361,9 @@ class ScreenGrabberService : Service() {
                         // Keepalive в простое выключен: даём чёрным кадрам уйти и молчим до SCREEN_ON
                         mStandby?.schedulePause()
                     }
+                    // После сна лента разгорится вместе с экраном. Взводим здесь, а не по
+                    // SCREEN_ON: тот может прийти позже первых кадров с картинкой
+                    if (mCaptureSource == "screen") mFadeIn.armAfterDark()
                 }
 
                 Intent.ACTION_CONFIGURATION_CHANGED -> {
@@ -622,6 +652,7 @@ class ScreenGrabberService : Service() {
                     mEverConnected = false
                     notifyActivity()
                     mCaptureSource = "screen"
+                    mFadeIn.arm()
                     val prefs = Preferences(this)
                     val method =
                         prefs.getString(R.string.pref_key_capture_method, "media_projection")

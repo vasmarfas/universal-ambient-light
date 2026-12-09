@@ -241,6 +241,9 @@ class HyperionThread(
 
     fun isOutputConnected(): Boolean = mClient.get()?.isConnected() == true
 
+    /** Кадры не доходят до WLED: после EPERM отправка ждёт, пока откроется сеть. */
+    fun isSendBlocked(): Boolean = (mClient.get() as? WLEDClient)?.isSendBlocked() == true
+
     val receiver: HyperionThreadListener
         get() = mListener
 
