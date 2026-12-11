@@ -360,7 +360,13 @@ class ScreenGrabberService : Service() {
                     // устройства — гасим ленту только для экранных способов захвата.
                     // Эффект рисует кадры сам и зажёг бы ленту снова - его останавливаем
                     when (val backend = mActiveBackend) {
-                        is CameraEncoder -> {}
+                        // Камера в этой инсталляции смотрит на HDMI-вывод самого устройства
+                        // (сплиттер -> ТВ + граббер), поэтому сон устройства для неё значим:
+                        // гасим ленту и молчим до SCREEN_ON. Эффект-ночник не трогаем.
+                        is CameraEncoder -> {
+                            backend.clearLights()
+                            mStandby?.schedulePause()
+                        }
                         is EffectEncoder -> if (!isCamera) backend.pause()
                         else -> backend?.clearLights()
                     }
