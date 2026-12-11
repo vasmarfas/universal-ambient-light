@@ -27,7 +27,13 @@ object LedLayoutTestPattern {
         var index = 0
 
         for (edge in LedDataExtractor.getEdgeOrder(layout.startCorner, layout.direction)) {
-            val side = edge.substringBefore('_')
+            val side = when {
+                edge.startsWith("top_") -> "top"
+                edge.startsWith("right_") -> "right"
+                edge.startsWith("bottom_") -> "bottom"
+                edge.startsWith("left_") -> "left"
+                else -> null
+            } ?: continue
             val mode = when (side) {
                 "top" -> layout.sideTop
                 "right" -> layout.sideRight
@@ -36,21 +42,26 @@ object LedLayoutTestPattern {
             }
             if (mode == "not_installed") continue
 
-            val count = when (side) {
-                "top" -> top
-                "right" -> right
-                "bottom" -> bottom
-                else -> left
-            }
+            val count = LedDataExtractor.edgeLedCount(edge, top, right, bottom, left)
             val color = when (side) {
                 "top" -> 0xFF0000
                 "right" -> 0x00FF00
                 "bottom" -> 0x0000FF
                 else -> 0xFFFF00
             }
-            val reverse = edge.endsWith("_rl") || edge.endsWith("_bt")
             for (position in 0 until count) {
-                val physicalIndex = if (reverse) count - 1 - position else position
+                val physicalIndex = when (side) {
+                    "bottom" -> LedDataExtractor.bottomLedIndexForEdge(edge, position, bottom)
+                    else -> {
+                        val sideCount = when (side) {
+                            "top" -> top
+                            "right" -> right
+                            else -> left
+                        }
+                        val reverse = edge.endsWith("_rl") || edge.endsWith("_bt")
+                        if (reverse) sideCount - 1 - position else position
+                    }
+                }
                 val gap = side == "bottom" && physicalIndex >= gapStart && physicalIndex < gapEnd
                 if (mode == "enabled" && !gap) {
                     leds[index].set(color shr 16, color shr 8, color)

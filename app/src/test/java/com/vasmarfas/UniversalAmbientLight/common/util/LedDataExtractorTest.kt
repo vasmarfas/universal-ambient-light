@@ -35,6 +35,26 @@ class LedDataExtractorTest {
     }
 
     @Test
+    fun `bottom center start begins with the middle bottom segment`() {
+        val leds = LedDataExtractor.extractPerimeterPixels(
+            bottomHalves(),
+            SIZE,
+            SIZE,
+            LedLayout(
+                bottomLed = 2,
+                startCorner = "bottom_center",
+                direction = "clockwise",
+                sideTop = "not_installed",
+                sideRight = "not_installed",
+                sideLeft = "not_installed",
+            ),
+            null,
+        )
+        assertEquals(2, leds.size)
+        assertArrayEquals(arrayOf(GREEN, RED), leds)
+    }
+
+    @Test
     fun `an unknown start corner falls back to the default order`() {
         val leds = topLeds(halves(), LedLayout(topLed = 4, startCorner = "somewhere"))
         assertArrayEquals(arrayOf(RED, RED, GREEN, GREEN), leds)
@@ -177,6 +197,15 @@ class LedDataExtractorTest {
 
     /** Левая половина красная, правая зелёная — по ней видно порядок обхода верхней стороны. */
     private fun halves() = frame(SIZE) { x, _ -> if (x < SIZE / 2) RED else GREEN }
+
+    /** Нижняя строка: слева красный, справа зелёный — для старта из середины низа. */
+    private fun bottomHalves() = frame(SIZE) { x, y ->
+        if (y >= SIZE - 2) {
+            if (x < SIZE / 2) RED else GREEN
+        } else {
+            GREY
+        }
+    }
 
     /** Кадр 100×100 с чёрной полосой в десять строк сверху — как рамка вокруг картинки. */
     private fun bandedTop() = frame(BAND) { _, y -> if (y < 10) BLACK else RED }

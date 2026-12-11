@@ -239,7 +239,23 @@ internal fun LedLayoutSettingsContent(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        listOf("bottom_left", "top_left", "top_right", "bottom_right").forEach { corner ->
+        listOf("top_left", "top_right").forEach { corner ->
+            FilterChip(
+                selected = startCorner == corner,
+                onClick = { onStartCornerChange(corner) },
+                label = { Text(getCornerName(corner), fontSize = 12.sp) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+
+    Spacer(modifier = Modifier.height(8.dp))
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        listOf("bottom_left", "bottom_center", "bottom_right").forEach { corner ->
             FilterChip(
                 selected = startCorner == corner,
                 onClick = { onStartCornerChange(corner) },

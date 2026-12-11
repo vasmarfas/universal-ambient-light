@@ -65,6 +65,22 @@ class LedLayoutTestPatternTest {
     }
 
     @Test
+    fun `bottom center split still covers every bottom led once`() {
+        val leds = LedLayoutTestPattern.build(
+            LedLayout(
+                bottomLed = 8,
+                startCorner = "bottom_center",
+                direction = "clockwise",
+                sideTop = "not_installed",
+                sideRight = "not_installed",
+                sideLeft = "not_installed",
+            )
+        )
+        assertEquals(8, leds.size)
+        leds.forEach { assertEquals(0x0000FF, rgb(it)) }
+    }
+
+    @Test
     fun `bottom gap keeps physical LED slots black`() {
         val leds = LedLayoutTestPattern.build(LedLayout(
             topLed = 1, rightLed = 1, bottomLed = 6, leftLed = 1,

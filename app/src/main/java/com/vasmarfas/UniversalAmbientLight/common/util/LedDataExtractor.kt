@@ -140,6 +140,28 @@ object LedDataExtractor {
         val gapStart = if (bottomGap > 0 && bottomCount > 0) (bottomCount - bottomGap) / 2 else -1
         val gapEnd = if (bottomGap > 0 && bottomCount > 0) gapStart + bottomGap else -1
 
+        fun fillBottomSegment(segmentIdx: Int, sideMode: String) {
+            val isInGap = bottomGap > 0 && segmentIdx >= gapStart && segmentIdx < gapEnd
+            if (sideMode == "enabled" && !isInGap) {
+                val x = (captureLeft + segmentIdx * stepBottom).toInt()
+                val w = ((captureLeft + (segmentIdx + 1) * stepBottom).toInt() - x).coerceAtLeast(1)
+                val y = (captureBottom - scanDepthV).toInt()
+                val h = scanDepthV
+                setAverageColorFromRect(
+                    ledData[ledIdx++],
+                    screenData,
+                    width,
+                    height,
+                    x,
+                    y,
+                    w,
+                    h
+                )
+            } else {
+                ledData[ledIdx++].set(0, 0, 0)
+            }
+        }
+
         // Порядок обхода сторон по стартовому углу и направлению
         val edges = getEdgeOrder(layout.startCorner, layout.direction)
 
@@ -267,56 +289,42 @@ object LedDataExtractor {
                 "bottom_rl" -> {
                     // Низ, справа налево
                     for (i in 0 until bottomCount) {
-                        val ledIndex = bottomCount - 1 - i
-                        val isInGap = bottomGap > 0 && ledIndex >= gapStart && ledIndex < gapEnd
-                        if (sideMode == "enabled" && !isInGap) {
-                            val segmentIdx = bottomCount - 1 - i
-                            val x = (captureLeft + segmentIdx * stepBottom).toInt()
-                            val w =
-                                ((captureLeft + (segmentIdx + 1) * stepBottom).toInt() - x).coerceAtLeast(
-                                    1
-                                )
-                            val y = (captureBottom - scanDepthV).toInt()
-                            val h = scanDepthV
-                            setAverageColorFromRect(
-                                ledData[ledIdx++],
-                                screenData,
-                                width,
-                                height,
-                                x,
-                                y,
-                                w,
-                                h
-                            )
-                        } else {
-                            ledData[ledIdx++].set(0, 0, 0)
-                        }
+                        fillBottomSegment(bottomCount - 1 - i, sideMode)
                     }
                 }
 
                 "bottom_lr" -> {
                     // Низ, слева направо
                     for (i in 0 until bottomCount) {
-                        val isInGap = bottomGap > 0 && i >= gapStart && i < gapEnd
-                        if (sideMode == "enabled" && !isInGap) {
-                            val x = (captureLeft + i * stepBottom).toInt()
-                            val w =
-                                ((captureLeft + (i + 1) * stepBottom).toInt() - x).coerceAtLeast(1)
-                            val y = (captureBottom - scanDepthV).toInt()
-                            val h = scanDepthV
-                            setAverageColorFromRect(
-                                ledData[ledIdx++],
-                                screenData,
-                                width,
-                                height,
-                                x,
-                                y,
-                                w,
-                                h
-                            )
-                        } else {
-                            ledData[ledIdx++].set(0, 0, 0)
-                        }
+                        fillBottomSegment(i, sideMode)
+                    }
+                }
+
+                "bottom_center_to_left" -> {
+                    val center = bottomCenterLedIndex(bottomCount)
+                    for (position in 0..center) {
+                        fillBottomSegment(center - position, sideMode)
+                    }
+                }
+
+                "bottom_right_to_center" -> {
+                    val center = bottomCenterLedIndex(bottomCount)
+                    for (segmentIdx in bottomCount - 1 downTo center + 1) {
+                        fillBottomSegment(segmentIdx, sideMode)
+                    }
+                }
+
+                "bottom_center_to_right" -> {
+                    val center = bottomCenterLedIndex(bottomCount)
+                    for (segmentIdx in center until bottomCount) {
+                        fillBottomSegment(segmentIdx, sideMode)
+                    }
+                }
+
+                "bottom_left_to_center" -> {
+                    val center = bottomCenterLedIndex(bottomCount)
+                    for (segmentIdx in 0 until center) {
+                        fillBottomSegment(segmentIdx, sideMode)
                     }
                 }
 
@@ -439,11 +447,69 @@ object LedDataExtractor {
                 }
             }
 
+            "bottom_center" -> {
+                if (direction == "clockwise") {
+                    // Из середины низа по часовой: влево по низу, вверх слева, вправо по верху, вниз справа, остаток низа
+                    listOf(
+                        "bottom_center_to_left",
+                        "left_bt",
+                        "top_lr",
+                        "right_tb",
+                        "bottom_right_to_center",
+                    )
+                } else {
+                    // Из середины низа против часовой: вправо по низу, вверх справа, влево по верху, вниз слева, остаток низа
+                    listOf(
+                        "bottom_center_to_right",
+                        "right_tb",
+                        "top_rl",
+                        "left_bt",
+                        "bottom_left_to_center",
+                    )
+                }
+            }
+
             else -> {
                 // По умолчанию — из левого верхнего по часовой
                 if (logsEnabled) Log.w(TAG, "Unknown start corner: $startCorner, using default")
                 listOf("top_lr", "right_tb", "bottom_rl", "left_bt")
             }
+        }
+    }
+
+    internal fun bottomCenterLedIndex(bottomCount: Int): Int = bottomCount / 2
+
+    internal fun edgeLedCount(
+        edge: String,
+        topCount: Int,
+        rightCount: Int,
+        bottomCount: Int,
+        leftCount: Int,
+    ): Int = when (edge) {
+        "top_lr", "top_rl" -> topCount
+        "right_tb", "right_bt" -> rightCount
+        "bottom_lr", "bottom_rl" -> bottomCount
+        "left_bt", "left_tb" -> leftCount
+        "bottom_center_to_left" ->
+            if (bottomCount > 0) bottomCenterLedIndex(bottomCount) + 1 else 0
+        "bottom_right_to_center" ->
+            (bottomCount - bottomCenterLedIndex(bottomCount) - 1).coerceAtLeast(0)
+        "bottom_center_to_right" ->
+            if (bottomCount > 0) bottomCount - bottomCenterLedIndex(bottomCount) else 0
+        "bottom_left_to_center" -> bottomCenterLedIndex(bottomCount)
+        else -> 0
+    }
+
+    internal fun bottomLedIndexForEdge(edge: String, position: Int, bottomCount: Int): Int {
+        val center = bottomCenterLedIndex(bottomCount)
+        return when (edge) {
+            "bottom_lr" -> position
+            "bottom_rl" -> bottomCount - 1 - position
+            "bottom_center_to_left" -> center - position
+            "bottom_right_to_center" -> bottomCount - 1 - position
+            "bottom_center_to_right" -> center + position
+            "bottom_left_to_center" -> position
+            else -> position
         }
     }
 
