@@ -4,6 +4,7 @@ import android.content.Context
 import android.widget.Toast
 import com.vasmarfas.UniversalAmbientLight.common.util.CaptureAvailabilityMonitor
 import com.vasmarfas.UniversalAmbientLight.common.MStarVssCaptureEncoder
+import com.vasmarfas.UniversalAmbientLight.common.MtkMicapCaptureEncoder
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.background
@@ -85,11 +86,14 @@ internal fun ColumnScope.CaptureSection(prefs: Preferences, state: SettingsScree
             // В режиме пульта используем только объявленные телевизором возможности.
             val localCapture = remote == null
             var mtkAvailable by remember(localCapture) {
-                mutableStateOf(localCapture && CaptureAvailabilityMonitor.isAvailable())
+                mutableStateOf(localCapture && CaptureAvailabilityMonitor.isAvailable(context))
             }
             DisposableEffect(localCapture) {
                 val monitor = if (localCapture && !mtkAvailable) {
-                    CaptureAvailabilityMonitor { mtkAvailable = true }.also { it.start() }
+                    CaptureAvailabilityMonitor(
+                        mIsAvailable = { CaptureAvailabilityMonitor.isAvailable(context) },
+                        mOnAvailable = { mtkAvailable = true },
+                    ).also { it.start() }
                 } else null
                 onDispose { monitor?.stop() }
             }
@@ -109,6 +113,7 @@ internal fun ColumnScope.CaptureSection(prefs: Preferences, state: SettingsScree
                             value !in remoteCaps.methods
                         } else {
                             (value == "mtk_thal_capture" && !MtkThalCaptureEncoder.isAvailable()) ||
+                                (value == "mtk_micap_capture" && !MtkMicapCaptureEncoder.isAvailable(context)) ||
                                 (value == "mstar_vss_capture" && !MStarVssCaptureEncoder.isAvailable())
                         }
                     }.toSet()

@@ -142,6 +142,7 @@
     <item>ADB (Screenshot, ~200ms)</item>
     <item>Accessibility (Android 11+)</item>
     <item>MTK Hardware Capture (Root)</item>
+    <item>MStar MI_CAP Hardware Capture (Root)</item>
     <item>MStar VSS Hardware Capture (Root)</item>
   </string-array>
   <string-array name="pref_list_capture_method_values">
@@ -153,6 +154,7 @@
     <item>adb_local</item>
     <item>accessibility</item>
     <item>mtk_thal_capture</item>
+    <item>mtk_micap_capture</item>
     <item>mstar_vss_capture</item>
   </string-array>
 
@@ -931,4 +933,5 @@
     <string name="remote_layout_test_denied">USB permission or LED test start denied on the TV</string>
     <string name="led_layout_direct_test">Show LED layout test</string>
     <string name="error_mstar_capture_stopped">MStar hardware capture stopped: %1$s</string>
+    <string name="error_micap_root_required">MI_CAP hardware capture needs root. Grant su to the app, or run ADB as root on the TV (adb tcpip 5555 on a rooted adbd). Details: %1$s</string>
 </resources>

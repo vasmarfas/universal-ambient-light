@@ -1430,6 +1430,25 @@ class ScreenGrabberService : Service() {
             return
         }
 
+        if (method == "mtk_micap_capture") {
+            val encoder = MtkMicapCaptureEncoder(
+                applicationContext,
+                newGate(),
+                metrics.widthPixels,
+                metrics.heightPixels,
+                options,
+                onFatalError = { errorMsg ->
+                    mHandler?.post {
+                        mStartError = errorMsg
+                        haltStartup()
+                    }
+                }
+            )
+            mActiveBackend = encoder
+            encoder.sendStatus()
+            return
+        }
+
         if (method == "mstar_vss_capture") {
             val encoder = MStarVssCaptureEncoder(
                 applicationContext, newGate(), options,

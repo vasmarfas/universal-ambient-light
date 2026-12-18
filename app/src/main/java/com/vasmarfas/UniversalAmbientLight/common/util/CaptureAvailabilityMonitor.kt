@@ -1,15 +1,17 @@
 package com.vasmarfas.UniversalAmbientLight.common.util
 
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import com.vasmarfas.UniversalAmbientLight.common.MStarVssCaptureEncoder
+import com.vasmarfas.UniversalAmbientLight.common.MtkMicapCaptureEncoder
 import com.vasmarfas.UniversalAmbientLight.common.MtkThalCaptureEncoder
 
-// Проверка OEM-доступности уже асинхронна; Handler перечитывает готовый результат,
-// не добавляя корутину в Compose. По умолчанию ждёт аппаратный захват, [mIsAvailable]
-// задаёт другую такую же неблокирующую проверку.
+// Проверка передаётся в [mIsAvailable]: она сама не блокирует (первый вызов запускает
+// её в фоне и возвращает false), а Handler перечитывает готовый результат, не добавляя
+// корутину в Compose.
 internal class CaptureAvailabilityMonitor(
-    private val mIsAvailable: () -> Boolean = { isAvailable() },
+    private val mIsAvailable: () -> Boolean,
     private val mOnAvailable: () -> Unit,
 ) {
     private val mHandler = Handler(Looper.getMainLooper())
@@ -33,7 +35,8 @@ internal class CaptureAvailabilityMonitor(
     }
 
     companion object {
-        fun isAvailable(): Boolean =
-            MStarVssCaptureEncoder.isAvailable() || MtkThalCaptureEncoder.isAvailable()
+        fun isAvailable(context: Context): Boolean =
+            MtkMicapCaptureEncoder.isAvailable(context) || MtkThalCaptureEncoder.isAvailable() ||
+                MStarVssCaptureEncoder.isAvailable()
     }
 }

@@ -26,6 +26,15 @@ add_executable(libmtk_aidl_capture_server.so
 target_link_libraries(libmtk_aidl_capture_server.so log dl)
 set_target_properties(libmtk_aidl_capture_server.so PROPERTIES PREFIX "" SUFFIX "")
 
+# Standalone root server for MediaTek/MStar TVs with MI_CAP capture (/dev/mik!cap).
+# Vendor libraries and headers are not shipped: the MI_CAP_* / MI_DISP_* / MI_OS_*
+# symbols are looked up in /vendor/lib/libmi3.so at start.
+add_executable(libmtk_micap_capture_server.so
+    micap_capture_server.c
+)
+target_link_libraries(libmtk_micap_capture_server.so log dl)
+set_target_properties(libmtk_micap_capture_server.so PROPERTIES PREFIX "" SUFFIX "")
+
 # Самостоятельный сервер VSS для ARM32. Фирменные библиотеки и заголовки
 # не включаются: символы MTVSS_* загружаются из /vendor/lib при запуске.
 add_executable(libmstar_vss_server.so

@@ -40,6 +40,7 @@ object CaptureLauncher {
     fun availableMethods(context: Context): List<String> =
         context.resources.getStringArray(R.array.pref_list_capture_method_values)
             .filter { (it != "mtk_thal_capture" || MtkThalCaptureEncoder.isAvailable()) &&
+                (it != "mtk_micap_capture" || MtkMicapCaptureEncoder.isAvailable(context)) &&
                 (it != "mstar_vss_capture" || MStarVssCaptureEncoder.isAvailable()) }
 
     fun start(context: Context): Result {
