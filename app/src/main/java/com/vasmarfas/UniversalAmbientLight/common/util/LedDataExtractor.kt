@@ -461,9 +461,9 @@ object LedDataExtractor {
                     // Из середины низа против часовой: вправо по низу, вверх справа, влево по верху, вниз слева, остаток низа
                     listOf(
                         "bottom_center_to_right",
-                        "right_tb",
+                        "right_bt",
                         "top_rl",
-                        "left_bt",
+                        "left_tb",
                         "bottom_left_to_center",
                     )
                 }

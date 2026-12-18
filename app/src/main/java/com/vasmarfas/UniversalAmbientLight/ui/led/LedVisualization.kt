@@ -12,7 +12,11 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -23,7 +27,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vasmarfas.UniversalAmbientLight.common.util.LedLayout
+import com.vasmarfas.UniversalAmbientLight.common.util.LedLayoutTestPattern
 import com.vasmarfas.UniversalAmbientLight.R
+import kotlinx.coroutines.delay
 
 /**
  * Отрисовка раскладки на Canvas: рамка телевизора и светодиоды по сторонам.
@@ -72,6 +78,18 @@ fun LedVisualization(
             )
         } else {
             listOf(t, r, b, l)
+        }
+    }
+
+    // Кадр анимации проверочного режима: тот же темп, что у ленты — один LED за кадр.
+    // Комета на схеме и комета на ленте стартуют вместе, по ним удобно сверять порядок
+    var testFrame by remember { mutableIntStateOf(0) }
+    LaunchedEffect(layoutTestEnabled) {
+        if (!layoutTestEnabled) return@LaunchedEffect
+        testFrame = 0
+        while (true) {
+            testFrame++
+            delay(100)
         }
     }
 
@@ -186,6 +204,28 @@ fun LedVisualization(
                     }
                 }
 
+                // В проверочном режиме светодиоды получают те же цвета, что уйдут на ленту:
+                // приглушённые цвета сторон и бегущую белую комету
+                val testPattern = if (layoutTestEnabled) {
+                    LedLayoutTestPattern.build(
+                        LedLayout(
+                            topLed = safeTop,
+                            rightLed = safeRight,
+                            bottomLed = safeBottom,
+                            leftLed = safeLeft,
+                            startCorner = startCorner,
+                            direction = direction,
+                            sideTop = sideTop,
+                            sideRight = sideRight,
+                            sideBottom = sideBottom,
+                            sideLeft = sideLeft,
+                            bottomGap = bottomGap,
+                            ledOffset = ledOffset,
+                        ),
+                        testFrame,
+                    )
+                } else null
+
                 // Рисуем светодиоды
                 if (ledPositions.isNotEmpty()) {
                     // Немного ограничим количество подписанных LED, чтобы не грузить слабые устройства
@@ -225,6 +265,11 @@ fun LedVisualization(
                     ledPositions.forEachIndexed { index, ledData ->
                         val color = when {
                             !ledData.enabled -> Color.Gray.copy(alpha = 0.4f) // Disabled LED
+                            testPattern != null && index < testPattern.size -> Color(
+                                testPattern[index].red,
+                                testPattern[index].green,
+                                testPattern[index].blue
+                            )
                             index == 0 -> Color(0xFF4CAF50) // Green for first LED
                             else -> Color(0xFF2196F3) // Blue for others
                         }

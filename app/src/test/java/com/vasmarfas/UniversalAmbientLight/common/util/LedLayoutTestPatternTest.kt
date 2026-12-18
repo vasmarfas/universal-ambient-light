@@ -2,6 +2,7 @@ package com.vasmarfas.UniversalAmbientLight.common.util
 
 import com.vasmarfas.UniversalAmbientLight.common.network.ColorRgb
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LedLayoutTestPatternTest {
@@ -90,5 +91,73 @@ class LedLayoutTestPatternTest {
         assertEquals(0, rgb(leds[1 + 1 + 2]))
         assertEquals(0, rgb(leds[1 + 1 + 3]))
         assertEquals(0x0000FF, rgb(leds[1 + 1 + 1]))
+    }
+
+    @Test
+    fun `animation dims the side colors under the comet`() {
+        val layout = LedLayout(topLed = 12, startCorner = "top_left")
+        val leds = LedLayoutTestPattern.build(layout, 5)
+        // Голова кометы — белая
+        assertEquals(0xFFFFFF, rgb(leds[5]))
+        // Фон перед головой — приглушённый цвет верхней стороны: 0xFF / 4
+        assertEquals(0x3F0000, rgb(leds[11]))
+        // Хвост за головой тускнеет
+        assertTrue(rgb(leds[4]) > rgb(leds[3]))
+        assertTrue(rgb(leds[3]) > rgb(leds[2]))
+    }
+
+    @Test
+    fun `the comet advances one led per frame and wraps around`() {
+        val layout = LedLayout(topLed = 4, startCorner = "top_left")
+        val frame3 = LedLayoutTestPattern.build(layout, 3)
+        assertEquals(0xFFFFFF, rgb(frame3[3]))
+        val frame4 = LedLayoutTestPattern.build(layout, 4)
+        assertEquals(0xFFFFFF, rgb(frame4[0]))
+        // Хвост пересёк границу ленты: последний LED ещё светится
+        assertTrue(rgb(frame4[3]) > 0)
+    }
+
+    @Test
+    fun `negative frames fall back to the static pattern`() {
+        val leds = LedLayoutTestPattern.build(LedLayout(topLed = 4, startCorner = "top_left"), -1)
+        assertEquals(0xFF0000, rgb(leds[0]))
+    }
+
+    @Test
+    fun `the comet does not light the gap behind the tv stand`() {
+        // Тот же каркас, что в тесте про подставку: закрытые подставкой позиции 4 и 5
+        val layout = LedLayout(
+            topLed = 1, rightLed = 1, bottomLed = 6, leftLed = 1,
+            startCorner = "top_left", bottomGap = 2,
+        )
+        val leds = LedLayoutTestPattern.build(layout, 4)
+        // Голова попала на закрытый подставкой LED — он остаётся чёрным
+        assertEquals(0, rgb(leds[4]))
+        assertEquals(0, rgb(leds[5]))
+        // А хвост перед ним — белый
+        assertTrue(rgb(leds[3]) > 0)
+    }
+
+    @Test
+    fun `a disabled side stays black under the comet`() {
+        val layout = LedLayout(
+            topLed = 2, rightLed = 1, bottomLed = 2, leftLed = 1,
+            startCorner = "top_left", sideRight = "disabled",
+        )
+        val leds = LedLayoutTestPattern.build(layout, 2)
+        assertEquals(0, rgb(leds[2]))
+    }
+
+    @Test
+    fun `the comet follows the offset rotation`() {
+        val layout = LedLayout(
+            topLed = 4, rightLed = 0, bottomLed = 0, leftLed = 4,
+            startCorner = "top_left", direction = "counterclockwise",
+        )
+        // Сдвиг на один: голова остаётся первым LED ленты, но жёлтая левая сторона
+        // теперь начинается со второго
+        val shifted = LedLayoutTestPattern.build(layout.copy(ledOffset = 1), 0)
+        assertEquals(0xFFFFFF, rgb(shifted[0]))
+        assertEquals(0x3F3F00, rgb(shifted[2]))
     }
 }

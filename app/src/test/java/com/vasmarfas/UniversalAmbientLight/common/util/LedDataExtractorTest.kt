@@ -55,6 +55,46 @@ class LedDataExtractorTest {
     }
 
     @Test
+    fun `bottom center counterclockwise walks the left side top to bottom`() {
+        val leds = LedDataExtractor.extractPerimeterPixels(
+            horizontalHalves(),
+            SIZE,
+            SIZE,
+            LedLayout(
+                leftLed = 2,
+                startCorner = "bottom_center",
+                direction = "counterclockwise",
+                sideTop = "not_installed",
+                sideRight = "not_installed",
+                sideBottom = "not_installed",
+            ),
+            null,
+        )
+        assertEquals(2, leds.size)
+        assertArrayEquals(arrayOf(RED, GREEN), leds)
+    }
+
+    @Test
+    fun `bottom center counterclockwise walks the right side bottom to top`() {
+        val leds = LedDataExtractor.extractPerimeterPixels(
+            horizontalHalves(),
+            SIZE,
+            SIZE,
+            LedLayout(
+                rightLed = 2,
+                startCorner = "bottom_center",
+                direction = "counterclockwise",
+                sideTop = "not_installed",
+                sideLeft = "not_installed",
+                sideBottom = "not_installed",
+            ),
+            null,
+        )
+        assertEquals(2, leds.size)
+        assertArrayEquals(arrayOf(GREEN, RED), leds)
+    }
+
+    @Test
     fun `an unknown start corner falls back to the default order`() {
         val leds = topLeds(halves(), LedLayout(topLed = 4, startCorner = "somewhere"))
         assertArrayEquals(arrayOf(RED, RED, GREEN, GREEN), leds)
@@ -206,6 +246,9 @@ class LedDataExtractorTest {
             GREY
         }
     }
+
+    /** Верхняя половина красная, нижняя зелёная — по ней видно направление боковых сторон. */
+    private fun horizontalHalves() = frame(SIZE) { _, y -> if (y < SIZE / 2) RED else GREEN }
 
     /** Кадр 100×100 с чёрной полосой в десять строк сверху — как рамка вокруг картинки. */
     private fun bandedTop() = frame(BAND) { _, y -> if (y < 10) BLACK else RED }
