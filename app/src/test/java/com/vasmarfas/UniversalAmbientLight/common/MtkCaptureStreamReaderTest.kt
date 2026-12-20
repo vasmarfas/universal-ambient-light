@@ -3,6 +3,8 @@ package com.vasmarfas.UniversalAmbientLight.common
 import com.vasmarfas.UniversalAmbientLight.common.MtkCaptureStreamReader.Record
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -94,6 +96,22 @@ class MtkCaptureStreamReaderTest {
 
         reader.next()
         assertTrue(reader.next() is Record.Invalid)
+    }
+
+    @Test
+    fun `frame arrays alternate between two buffers`() {
+        // Массив кадра остаётся целым, пока не прочитан кадр через один
+        val reader = Stream().header().frame(2, 2, fill = 1).frame(2, 2, fill = 2).frame(2, 2, fill = 3).reader()
+
+        reader.next()
+        val first = reader.next() as Record.Frame
+        val second = reader.next() as Record.Frame
+        assertNotSame(first.rgb, second.rgb)
+
+        val third = reader.next() as Record.Frame
+        assertSame(first.rgb, third.rgb)
+        assertEquals(3, third.rgb[0].toInt())
+        assertEquals(2, second.rgb[0].toInt())
     }
 
     @Test(expected = EOFException::class)

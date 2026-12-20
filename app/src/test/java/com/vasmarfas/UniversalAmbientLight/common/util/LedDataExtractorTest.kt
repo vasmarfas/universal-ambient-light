@@ -152,6 +152,20 @@ class LedDataExtractorTest {
     }
 
     @Test
+    fun `an offset is applied in place`() {
+        // Со сдвигом буфер тоже переиспользуется: цвет пишется сразу на место светодиода
+        val layout = LedLayout(topLed = 4, startCorner = "top_left", ledOffset = 1)
+        val buffer = Array(4) { ColorRgb(0, 0, 0) }
+        val leds = LedDataExtractor.extractPerimeterPixels(halves(), SIZE, SIZE, layout, buffer)
+        assertSame(buffer, leds)
+        assertArrayEquals(arrayOf(GREEN, RED, RED, GREEN), leds)
+
+        val again = LedDataExtractor.extractPerimeterPixels(uniform(GREY), SIZE, SIZE, layout, buffer)
+        assertSame(buffer, again)
+        assertArrayEquals(Array(4) { GREY }, again)
+    }
+
+    @Test
     fun `capture margins narrow a strip down to a part of the edge`() {
         val leds = topLeds(
             frame(SIZE) { x, _ -> if (x < SIZE / 4) RED else GREEN },

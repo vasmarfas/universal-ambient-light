@@ -116,7 +116,28 @@ class Preferences(
         preferences.edit { keys.forEach { remove(it) } }
     }
 
-    private fun key(keyResourceId: Int) = keyPrefix + resources.getString(keyResourceId)
+    /*
+     * Ключ собирается один раз на ресурс: разбор кадра читает настройки двадцать с лишним
+     * раз на каждый кадр, и свежая строка на каждое чтение была заметной частью мусора на
+     * этом пути. Ключ кэша — сам идентификатор ресурса, без упаковки числа в объект.
+     */
+    private var mKeyIds = IntArray(0)
+    private var mKeyStrings = arrayOfNulls<String>(0)
+
+    @Synchronized
+    private fun key(keyResourceId: Int): String {
+        val ids = mKeyIds
+        for (i in ids.indices) {
+            if (ids[i] == keyResourceId) return mKeyStrings[i]!!
+        }
+        val key = keyPrefix + resources.getString(keyResourceId)
+        mKeyIds = IntArray(ids.size + 1).also {
+            ids.copyInto(it)
+            it[ids.size] = keyResourceId
+        }
+        mKeyStrings = mKeyStrings.copyOf(ids.size + 1).also { it[ids.size] = key }
+        return key
+    }
 
     private fun defaultKey(keyResourceId: Int, type: String, warnIfMissing: Boolean = true): Int {
         val cacheKey = (keyResourceId.toLong() shl 8) or typeTag(type).toLong()
