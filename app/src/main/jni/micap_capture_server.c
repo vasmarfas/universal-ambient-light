@@ -21,7 +21,7 @@
  * that size here, by averaging a few samples of every block of source pixels.
  *
  * Usage:
- *   micap_capture_server SRC_W SRC_H OUT_W OUT_H FPS [MAX_SECONDS [FLAG [ORDER]]]
+ *   micap_capture_server [--to PORT] SRC_W SRC_H OUT_W OUT_H FPS [MAX_SECONDS [FLAG [ORDER]]]
  *   micap_capture_server --once FILE.ppm SRC_W SRC_H OUT_W OUT_H [FLAG [ORDER]]
  *
  * SRC_W x SRC_H is the size of the frame the engine delivers: the whole display
@@ -30,15 +30,26 @@
  * gives the same reduced picture. SRC_W x SRC_H can also be the output size
  * itself, so that nothing is reduced here (128x72 delivered frames on the
  * m7332 TV): that is what the app asks for, so the hardware does all the
- * scaling. FLAG is the byte the stock screenshot path passes to the capture (1), ORDER
- * server exits on its own when a byte arrives on stdin, when stdin closes, on
+ * scaling. FLAG is the byte the stock screenshot path passes to the capture
+ * (1), ORDER selects the byte order of the captured pixels (0: B,G,R,A;
+ * 1: R,G,B,A).
+ *
+ * The stream goes to stdout. With --to PORT the server connects to 127.0.0.1:PORT
+ * first and writes the same stream there: the app listens on that port before it
+ * starts the server through ADB, so the frames go straight into the app instead of
+ * being relayed by adbd for every frame. When the port does not answer in time, the
+ * stream goes to stdout as without the option.
+ *
+ * The stream server exits on its own when a byte arrives on stdin, when stdin closes, on
  * SIGTERM/SIGINT/SIGHUP, or after MAX_SECONDS (0 = no limit). It must be allowed to
  * exit by itself: only its exit releases the capture slot it holds in the TV driver.
  */
 #include <android/log.h>
+#include <arpa/inet.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <netinet/in.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -47,6 +58,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -119,7 +131,10 @@ enum {
     MIN_MAPPED_ADDRESS = 0x1000, /* page 0 is never mapped: anything below is not an address */
     RETRY_DELAY_MS = 500,
     NO_FRAMES_AFTER_FAILURES = 3,
-    RATE_REPORT_FRAMES = 300
+    RATE_REPORT_FRAMES = 300,
+    RECORD_BYTES = 8,         /* width and height in front of every frame */
+    CONNECT_TIMEOUT_MS = 1500, /* how long the app's port is tried before stdout is used */
+    CONNECT_RETRY_MS = 50
 };
 
 struct geometry {
@@ -282,6 +297,27 @@ static int64_t monotonic_ms(void) {
     struct timespec now;
     if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return 0;
     return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+/* The app listens on a loopback port before it starts this server through ADB. The
+ * shell may still be starting the binary, so a refused connection is tried again for a
+ * while; any other error is final. Returns the connected socket, or -1 for stdout. */
+static int connect_stream(u32 port) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+    struct sockaddr_in address;
+    memset(&address, 0, sizeof(address));
+    address.sin_family = AF_INET;
+    address.sin_port = htons((uint16_t)port);
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    int64_t deadline = monotonic_ms() + CONNECT_TIMEOUT_MS;
+    for (;;) {
+        if (connect(fd, (struct sockaddr *)&address, sizeof(address)) == 0) return fd;
+        if (errno != ECONNREFUSED || monotonic_ms() >= deadline || should_stop()) break;
+        sleep_ms(CONNECT_RETRY_MS);
+    }
+    close(fd);
+    return -1;
 }
 
 static int load_api(struct micap_api *api) {
@@ -564,7 +600,7 @@ static int write_record(int fd, u32 first, u32 second) {
 
 static void usage(const char *name) {
     fprintf(stderr,
-        "Usage: %s SRC_W SRC_H OUT_W OUT_H FPS [MAX_SECONDS [FLAG [ORDER]]]\n"
+        "Usage: %s [--to PORT] SRC_W SRC_H OUT_W OUT_H FPS [MAX_SECONDS [FLAG [ORDER]]]\n"
         "       %s --once FILE.ppm SRC_W SRC_H OUT_W OUT_H [FLAG [ORDER]]\n",
         name, name);
 }
@@ -660,11 +696,15 @@ static int run_stream(const struct micap_api *api, const struct geometry *g, u32
     }
 
     size_t rgb_length = (size_t)g->output_width * g->output_height * 3;
-    u8 *rgb = malloc(rgb_length);
-    if (rgb == NULL) {
+    /* Every frame leaves in one write, so its header stays in front of the pixels. */
+    u8 *record = malloc(RECORD_BYTES + rgb_length);
+    if (record == NULL) {
         close_session(api, &session);
         return 10;
     }
+    u8 *rgb = record + RECORD_BYTES;
+    put32(record, g->output_width);
+    put32(record + 4, g->output_height);
     int64_t origin = monotonic_ms();
     int64_t report_origin = origin;
     u64 paced_frames = 0;
@@ -704,8 +744,7 @@ static int run_stream(const struct micap_api *api, const struct geometry *g, u32
         }
         frame_to_rgb(&frame, g, rgb);
         release_frame(api, &session, &frame);
-        stream_ok = write_record(stream, g->output_width, g->output_height) &&
-                    write_all(stream, rgb, rgb_length);
+        stream_ok = write_all(stream, record, RECORD_BYTES + rgb_length);
         if (frames % RATE_REPORT_FRAMES == 0) {
             int64_t now = monotonic_ms();
             log_rate("%u frames in %lld ms", RATE_REPORT_FRAMES, (long long)(now - report_origin));
@@ -722,16 +761,26 @@ static int run_stream(const struct micap_api *api, const struct geometry *g, u32
     }
     log_message("Stream finished: %s", stream_ok ? "stopped" : "output closed");
     close_session(api, &session);
-    free(rgb);
+    free(record);
     return 0;
 }
 
 int main(int argc, char **argv) {
     struct micap_api api;
     struct geometry g;
-    int once = argc >= 2 && strcmp(argv[1], "--once") == 0;
-    /* argv: program, [--once, FILE], SRC_W, SRC_H, OUT_W, OUT_H, [FPS], [options] */
-    int sizes = once ? 3 : 1;
+    /* argv: program, [--to, PORT], [--once, FILE], SRC_W, SRC_H, OUT_W, OUT_H, [FPS], [options] */
+    int head = 1;
+    u32 port = 0;
+    if (argc > head && strcmp(argv[head], "--to") == 0) {
+        if (argc <= head + 1 || !parse_u32(argv[head + 1], &port) || port == 0 || port > 65535) {
+            usage(argv[0]);
+            return 2;
+        }
+        head += 2;
+    }
+    int once = port == 0 && argc > head && strcmp(argv[head], "--once") == 0;
+    /* Index of SRC_W in argv */
+    int sizes = head + (once ? 2 : 0);
     int required = sizes + 4 + (once ? 0 : 1);
     int optional = once ? 2 : 3;
     if (argc < required || argc > required + optional || !parse_sizes(&g, argv + sizes)) {
@@ -768,6 +817,16 @@ int main(int argc, char **argv) {
     if (!once && stream < 0) {
         log_message("Cannot separate the frame stream from stdout");
         return 10;
+    }
+    if (!once && port != 0) {
+        int direct = connect_stream(port);
+        if (direct >= 0) {
+            close(stream);
+            stream = direct;
+            log_message("Frames go to port %u", port);
+        } else {
+            log_message("Port %u did not answer, frames go to stdout", port);
+        }
     }
     if (load_api(&api) != 0) return 3;
     if (once) return run_once(&api, &g, argv[2]);

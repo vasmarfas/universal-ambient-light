@@ -22,6 +22,9 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -125,12 +128,22 @@ private class SuChannel(private val process: java.lang.Process) : Channel() {
     }
 }
 
-/** The app's own ADB connection to the device: one merged stream, no exit status. */
-private class AdbChannel(private val shell: AdbSetup.Shell, private val logFile: File) : Channel() {
+/**
+ * The app's own ADB connection to the device: one merged stream, no exit status. With
+ * [socket] the server sends its frames to a port of the app and only its diagnostics come
+ * through ADB.
+ */
+private class AdbChannel(
+    private val shell: AdbSetup.Shell,
+    private val logFile: File,
+    socket: Socket?,
+) : Channel() {
     private val mEnded = AtomicBoolean(false)
+    private val mSocket = socket
+    private val mStream: InputStream = socket?.getInputStream() ?: shell.input
 
     override val stdin: OutputStream? get() = shell.output
-    override val stdout: InputStream get() = shell.input
+    override val stdout: InputStream get() = mStream
     override val name = "adb"
 
     override fun isAlive() = !mEnded.get()
@@ -154,6 +167,8 @@ private class AdbChannel(private val shell: AdbSetup.Shell, private val logFile:
     }
 
     override fun closeOnce() {
+        // The socket goes first: a reader blocked on it is released at once.
+        closeQuietly(mSocket)
         closeQuietly(shell)
     }
 }
@@ -167,8 +182,10 @@ private class AdbChannel(private val shell: AdbSetup.Shell, private val logFile:
  * The driver admits root only, so the server [BINARY] runs outside the app: through `su`
  * when the app may use it, otherwise through the app's own ADB connection to the device,
  * which then needs an adbd running as root. Either way the server starts only for uid 0.
- * It writes frames to stdout in the format of [MtkCaptureStreamReader]; its diagnostics
- * go to logcat (tag `MiCapCapture`) and stderr, which never shares the frame stream.
+ * It writes frames in the format of [MtkCaptureStreamReader]: to stdout, which the app
+ * reads directly with su, or through ADB to a loopback port of the app (see
+ * [openAdbChannel]); its diagnostics go to logcat (tag `MiCapCapture`) and stderr, which
+ * never shares the frame stream.
  *
  * When the server reports that no frames can be captured (a protected source, a display
  * in standby) the strip fades out and lights up again as soon as frames return.
@@ -275,21 +292,8 @@ class MtkMicapCaptureEncoder(
         return destination
     }
 
-    // The uid check runs on the same root path that will start the server, so a shell
-    // without root stops before touching the driver. With su, stderr stays a pipe read by
-    // the app; through ADB it is redirected to a file, because the ADB shell merges it
-    // into stdout, where the frames are.
-    // No `exec` before the assignment: the shell of such TVs (mksh R56) runs
-    // `exec VAR=value binary` as a command named "VAR=value" and stops with "not found".
-    // The assignment stands directly before the binary, as for the THAL server.
-    private fun serverCommand(binary: File, geometry: Geometry, logFile: File?): String {
-        fun quote(path: String) = "'" + path.replace("'", "'\\''") + "'"
-        return "[ \"\$(id -u)\" = 0 ] || { echo \"$ROOT_REQUIRED uid=\$(id -u)\" >&2; exit 100; }; " +
-            "LD_LIBRARY_PATH=$VENDOR_LIB_PATH ${quote(binary.path)} " +
-            "${geometry.sourceWidth} ${geometry.sourceHeight} ${geometry.outputWidth} " +
-            "${geometry.outputHeight} ${mOptions.frameRate.coerceAtLeast(1)}" +
-            (if (logFile == null) "" else " 2>${quote(logFile.path)}")
-    }
+    private fun serverCommand(binary: File, geometry: Geometry, logFile: File?, streamPort: Int = 0): String =
+        serverCommand(binary.path, geometry, mOptions.frameRate, logFile?.path, streamPort)
 
     // su may be missing, refused to the app or waiting for the user's approval. The
     // stream header proves that a root process opened the capture; an exited process or
@@ -324,9 +328,40 @@ class MtkMicapCaptureEncoder(
         }
         if (!mRunning) throw IOException("Capture stopped before the server started")
         return try {
-            AdbChannel(AdbSetup.openShell(mContext, serverCommand(binary, geometry, logFile)), logFile)
+            openAdbChannel(binary, geometry, logFile)
         } catch (e: Exception) {
             throw NoRootChannel("ADB connection failed: ${e.message}", e)
+        }
+    }
+
+    // Through ADB every frame is relayed by the TV's adbd, which costs about as much
+    // processor time as the app spends on the frames. So the app listens on a loopback
+    // port before the server starts and the server sends its frames there, straight into
+    // the app. One connection is accepted and the port is closed right after it, so nothing
+    // else can use it. When the app cannot listen or the server does not connect in time,
+    // its frames come through ADB as before.
+    private fun openAdbChannel(binary: File, geometry: Geometry, logFile: File): Channel {
+        val listener = try {
+            ServerSocket().apply { bind(InetSocketAddress(LOOPBACK, 0), 1) }
+        } catch (e: IOException) {
+            Log.w(TAG, "Cannot listen on loopback for the capture frames: ${e.message}")
+            null
+        }
+        try {
+            val port = listener?.localPort ?: 0
+            val shell = AdbSetup.openShell(mContext, serverCommand(binary, geometry, logFile, port))
+            val socket = if (listener == null) null else try {
+                listener.soTimeout = DIRECT_CONNECT_TIMEOUT_MS
+                listener.accept()
+            } catch (e: IOException) {
+                // Mostly the timeout: the server then writes its frames to stdout
+                Log.i(TAG, "Capture server does not connect to port $port: ${e.message}")
+                null
+            }
+            if (socket != null) Log.i(TAG, "Capture server sends its frames to port $port")
+            return AdbChannel(shell, logFile, socket)
+        } finally {
+            listener?.close()
         }
     }
 
@@ -551,6 +586,9 @@ class MtkMicapCaptureEncoder(
         private const val MIN_ENGINE_WIDTH = 128
         private const val HEADER_BYTES = 8
         private const val START_TIMEOUT_MS = 8000L
+        /** Longer than the server's own attempts to reach the port of the app. */
+        private const val DIRECT_CONNECT_TIMEOUT_MS = 2500
+        private const val LOOPBACK = "127.0.0.1"
         private const val STOP_TIMEOUT_MS = 3000L
         private const val PROBE_TIMEOUT_MS = 4000L
         private const val CLEAR_FRAMES = 5
@@ -574,6 +612,30 @@ class MtkMicapCaptureEncoder(
             val engineHeight = if (engineWidth == outputWidth) outputHeight
                 else (height.toLong() * engineWidth / width).toInt().coerceAtLeast(2)
             return Geometry(engineWidth, engineHeight, outputWidth, outputHeight)
+        }
+
+        // One shell line for the root server. The uid check runs on the very path that
+        // will start the server, so a shell without root stops before touching the driver.
+        // With su, stderr stays a pipe read by the app; through ADB it is redirected to
+        // [logPath], because the ADB shell merges it into stdout, where the frames are.
+        // With a [streamPort] the server sends its frames to that port of the app instead.
+        // No `exec` before the assignment: the shell of such TVs (mksh R56) runs
+        // `exec VAR=value binary` as a command named "VAR=value" and stops with "not found".
+        // The assignment stands directly before the binary, as for the THAL server.
+        internal fun serverCommand(
+            binaryPath: String,
+            geometry: Geometry,
+            frameRate: Int,
+            logPath: String?,
+            streamPort: Int = 0,
+        ): String {
+            fun quote(path: String) = "'" + path.replace("'", "'\\''") + "'"
+            return "[ \"\$(id -u)\" = 0 ] || { echo \"$ROOT_REQUIRED uid=\$(id -u)\" >&2; exit 100; }; " +
+                "LD_LIBRARY_PATH=$VENDOR_LIB_PATH ${quote(binaryPath)} " +
+                (if (streamPort > 0) "--to $streamPort " else "") +
+                "${geometry.sourceWidth} ${geometry.sourceHeight} ${geometry.outputWidth} " +
+                "${geometry.outputHeight} ${frameRate.coerceAtLeast(1)}" +
+                (if (logPath == null) "" else " 2>${quote(logPath)}")
         }
 
         // One shell line for both root paths: the vendor library with the capture entry
