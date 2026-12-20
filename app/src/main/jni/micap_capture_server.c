@@ -24,9 +24,13 @@
  *   micap_capture_server SRC_W SRC_H OUT_W OUT_H FPS [MAX_SECONDS [FLAG [ORDER]]]
  *   micap_capture_server --once FILE.ppm SRC_W SRC_H OUT_W OUT_H [FLAG [ORDER]]
  *
- * SRC_W x SRC_H is the size of the frame the engine delivers: the Android screen
- * size. FLAG is the byte the stock screenshot path passes to the capture (1), ORDER
- * selects the byte order of the captured pixels (0: B,G,R,A; 1: R,G,B,A). The stream
+ * SRC_W x SRC_H is the size of the frame the engine delivers: the whole display
+ * output reduced to that size. The Android screen size (1920x1080) is the safe
+ * choice; a smaller frame such as 480x270 captures in about half the time and
+ * gives the same reduced picture. SRC_W x SRC_H can also be the output size
+ * itself, so that nothing is reduced here (128x72 delivered frames on the
+ * m7332 TV): that is what the app asks for, so the hardware does all the
+ * scaling. FLAG is the byte the stock screenshot path passes to the capture (1), ORDER
  * server exits on its own when a byte arrives on stdin, when stdin closes, on
  * SIGTERM/SIGINT/SIGHUP, or after MAX_SECONDS (0 = no limit). It must be allowed to
  * exit by itself: only its exit releases the capture slot it holds in the TV driver.

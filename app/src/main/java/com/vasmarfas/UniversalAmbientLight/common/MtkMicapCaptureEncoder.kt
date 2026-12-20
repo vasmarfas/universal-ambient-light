@@ -215,25 +215,27 @@ class MtkMicapCaptureEncoder(
         handler.post { startCaptureOnWorker() }
     }
 
-    private class Geometry(val sourceWidth: Int, val sourceHeight: Int,
-                           val outputWidth: Int, val outputHeight: Int)
+    internal data class Geometry(val sourceWidth: Int, val sourceHeight: Int,
+                                 val outputWidth: Int, val outputHeight: Int)
 
-    // The capture region is the composed picture in the size the app sees the screen in.
-    // The TV's own screenshot path takes it the same way: 1920x1080 on a TV whose panel
-    // has 3840x2160 pixels. The panel size would be the wrong quantity here, and the
-    // frame has to match the screen size that the LED layout is calculated for.
-    // The server captures the whole display output at this frame size and reduces it
-    // to the output size itself: a crop given in Android screen coordinates makes the
-    // capture engine of such a TV deliver only the top-left quarter of the screen.
-    private fun captureGeometry(): Geometry {
-        val sourceWidth = mScreenWidth.coerceAtLeast(1)
-        val sourceHeight = mScreenHeight.coerceAtLeast(1)
-        val outputWidth = (mOptions.captureQuality.coerceAtLeast(2)
-            .coerceAtMost(MAX_SIDE).coerceAtMost(sourceWidth) + 1) and 0x7FFFFFFE
-        val outputHeight = ((sourceHeight.toLong() * outputWidth / sourceWidth).toInt()
-            .coerceAtLeast(2) + 1) and 0x7FFFFFFE
-        return Geometry(sourceWidth, sourceHeight, outputWidth, outputHeight)
-    }
+    // The capture region is the whole composed picture with the aspect ratio of the screen
+    // that the LED layout is calculated for: the layout is given in fractions of the frame,
+    // not in pixels. A region given in Android screen coordinates makes the capture engine
+    // of such a TV deliver only the top-left quarter of the screen.
+    //
+    // The output size follows "Capture Quality". The capture engine is asked for a frame of
+    // that size, so the hardware does all the scaling and the server only converts pixels:
+    // at 128x72 the engine delivers the mean colour of each 15x15 block of the screen, while
+    // a wider frame leaves the server single-pixel samples. A small frame is also quick to
+    // capture: 33 ms at the screen size (1920x1080), 18 ms at 480x270 and at 128x72.
+    //
+    // The engine frame differs from the output only where it must, and the server reduces it
+    // to the output size in those cases: it is never narrower than 128 pixels, the narrowest
+    // frame the engine delivered correctly on the m7332 TV, and its width is a multiple of
+    // four, because the capture rounds the width up on its own while the server reads the
+    // frame with the width it is given.
+    private fun captureGeometry(): Geometry =
+        computeGeometry(mScreenWidth, mScreenHeight, mOptions.captureQuality)
 
     // The unpacked file is compared with the APK: an unchanged binary is not rewritten.
     private fun extractBinary(): File {
@@ -545,6 +547,8 @@ class MtkMicapCaptureEncoder(
         private const val VENDOR_LIB_PATH = "/vendor/lib:/system/lib"
         private const val VENDOR_LIBRARY = "/vendor/lib/libmi3.so"
         private const val MAX_SIDE = 1920
+        /** Narrowest frame asked from the capture engine; the server reduces it further. */
+        private const val MIN_ENGINE_WIDTH = 128
         private const val HEADER_BYTES = 8
         private const val START_TIMEOUT_MS = 8000L
         private const val STOP_TIMEOUT_MS = 3000L
@@ -553,6 +557,24 @@ class MtkMicapCaptureEncoder(
         private const val CLEAR_DELAY_MS = 100L
         private const val FADE_TICK_MS = 33L
         private const val STOP: Byte = 1
+
+        // Engine size and output size of the frames; the rules are given with
+        // [captureGeometry] of the class.
+        internal fun computeGeometry(screenWidth: Int, screenHeight: Int,
+                                     captureQuality: Int): Geometry {
+            val width = screenWidth.coerceAtLeast(1)
+            val height = screenHeight.coerceAtLeast(1)
+            val outputWidth = (captureQuality.coerceAtLeast(2)
+                .coerceAtMost(MAX_SIDE).coerceAtMost(width) + 1) and 0x7FFFFFFE
+            val outputHeight = ((height.toLong() * outputWidth / width).toInt()
+                .coerceAtLeast(2) + 1) and 0x7FFFFFFE
+            // The engine width is rounded up to a multiple of four.
+            val engineWidth = ((outputWidth.coerceAtLeast(MIN_ENGINE_WIDTH) + 3) and 0x7FFFFFFC)
+                .coerceAtMost(width)
+            val engineHeight = if (engineWidth == outputWidth) outputHeight
+                else (height.toLong() * engineWidth / width).toInt().coerceAtLeast(2)
+            return Geometry(engineWidth, engineHeight, outputWidth, outputHeight)
+        }
 
         // One shell line for both root paths: the vendor library with the capture entry
         // points, and root on the very path that will start the server.
