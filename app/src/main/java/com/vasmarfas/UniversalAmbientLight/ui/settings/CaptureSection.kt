@@ -272,6 +272,15 @@ internal fun ColumnScope.CaptureSection(prefs: Preferences, state: SettingsScree
             title = stringResource(R.string.pref_title_capture_quality),
             entriesRes = R.array.pref_list_capture_quality,
             entryValuesRes = R.array.pref_list_capture_quality_values,
+            // Пресеты «720p–2160p» задают высоту кадра старого метода MediaProjection и
+            // нужны ему. Для MI_CAP качество означает ширину кадра на выходе: там эти
+            // пресеты недоступны; уже сохранённое значение метод ограничивает сам.
+            disabledIndices = if (state.captureMethod == "mtk_micap_capture") {
+                val values = context.resources.getStringArray(R.array.pref_list_capture_quality_values)
+                values.indices.filter { (values[it].toIntOrNull() ?: 0) > 512 }.toSet()
+            } else {
+                emptySet()
+            },
             onValueChange = { newQuality ->
                 val qualityInt = newQuality.toIntOrNull() ?: 128
                 AnalyticsHelper.logCaptureQualityChanged(context, qualityInt)
