@@ -261,6 +261,7 @@ class EffectRenderer(val width: Int, val height: Int) {
             "top_right" -> 2 * mAspect / perimeter
             "bottom_right" -> (2 * mAspect + 2) / perimeter
             "bottom_left" -> (4 * mAspect + 2) / perimeter
+            "bottom_center" -> (3 * mAspect + 2) / perimeter
             else -> 0f
         }
     }

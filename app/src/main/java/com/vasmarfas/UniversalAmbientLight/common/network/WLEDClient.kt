@@ -259,6 +259,7 @@ class WLEDClient(
         synchronized(this) {
             mClosed = true
         }
+        mLayoutTest.setEnabled(false)
         mSmoothing.stop()
         mKeepAliveExecutor.shutdownNow()
         mResumeExecutor.shutdownNow()

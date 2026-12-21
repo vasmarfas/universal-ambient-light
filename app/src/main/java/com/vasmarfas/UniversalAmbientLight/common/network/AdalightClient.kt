@@ -288,6 +288,7 @@ class AdalightClient(
         // потоке гашения, блокирующая запись здесь допустима.
         mSmoothing.stop()
         mKeepAlive.shutdownNow()
+        mLayoutTest.setEnabled(false)
         if (mConnected) {
             val ledCount = maxOf(LedDataExtractor.getLedCount(mPrefs), mLastLeds?.size ?: 0)
             sendLedData(Array(ledCount) { ColorRgb(0, 0, 0) })

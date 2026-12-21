@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.geometry.Offset
+import com.vasmarfas.UniversalAmbientLight.common.util.LedDataExtractor
 
 /**
  * Геометрия раскладки: расчёт координат светодиодов и порядок обхода сторон.
@@ -60,11 +61,27 @@ fun calculateLedPositions(
     val stepLeft = step(screenHeight, leftCount)
 
     // Порядок обхода сторон
-    val edges = getEdgeOrder(startCorner, direction)
+    val edges = LedDataExtractor.getEdgeOrder(startCorner, direction)
 
     // Диапазон разрыва для нижней стороны
     val gapStart = if (bottomGap > 0 && bottomCount > 0) (bottomCount - bottomGap) / 2 else -1
     val gapEnd = if (bottomGap > 0 && bottomCount > 0) gapStart + bottomGap else -1
+
+    fun addBottomLed(segmentIdx: Int, sideMode: String) {
+        val isInGap = bottomGap > 0 && bottomCount > 0 && segmentIdx >= gapStart && segmentIdx < gapEnd
+        val x = if (bottomCount <= 1) {
+            padding + screenWidth / 2f
+        } else {
+            padding + segmentIdx * stepBottom + stepBottom / 2f
+        }
+        positions.add(
+            LedData(
+                position = Offset(x, padding + screenHeight - scanDepthV / 2f),
+                enabled = sideMode == "enabled" && !isInGap,
+                rectSize = androidx.compose.ui.geometry.Size(stepBottom, scanDepthV)
+            )
+        )
+    }
 
     for (edge in edges) {
         val sideMode = when {
@@ -156,43 +173,44 @@ fun calculateLedPositions(
             }
 
             "bottom_rl" -> {
-                // Низ, справа налево
                 for (i in 0 until bottomCount) {
-                    val ledIndex = bottomCount - 1 - i
-                    val isInGap =
-                        bottomGap > 0 && bottomCount > 0 && ledIndex >= gapStart && ledIndex < gapEnd
-                    val x = if (bottomCount <= 1) {
-                        padding + screenWidth / 2f
-                    } else {
-                        padding + ledIndex * stepBottom + stepBottom / 2f
-                    }
-                    // Низ: прямоугольник начинается от height-padding-scanDepthV
-                    positions.add(
-                        LedData(
-                            position = Offset(x, padding + screenHeight - scanDepthV / 2f),
-                            enabled = sideMode == "enabled" && !isInGap,
-                            rectSize = androidx.compose.ui.geometry.Size(stepBottom, scanDepthV)
-                        )
-                    )
+                    addBottomLed(bottomCount - 1 - i, sideMode)
                 }
             }
 
             "bottom_lr" -> {
-                // Низ, слева направо
                 for (i in 0 until bottomCount) {
-                    val isInGap = bottomGap > 0 && bottomCount > 0 && i >= gapStart && i < gapEnd
-                    val x = if (bottomCount <= 1) {
-                        padding + screenWidth / 2f
-                    } else {
-                        padding + i * stepBottom + stepBottom / 2f
+                    addBottomLed(i, sideMode)
+                }
+            }
+
+            "bottom_center_to_left" -> {
+                val center = LedDataExtractor.bottomCenterLedIndex(bottomCount)
+                if (bottomCount > 0) {
+                    for (position in 0..center) {
+                        addBottomLed(center - position, sideMode)
                     }
-                    positions.add(
-                        LedData(
-                            position = Offset(x, padding + screenHeight - scanDepthV / 2f),
-                            enabled = sideMode == "enabled" && !isInGap,
-                            rectSize = androidx.compose.ui.geometry.Size(stepBottom, scanDepthV)
-                        )
-                    )
+                }
+            }
+
+            "bottom_right_to_center" -> {
+                val center = LedDataExtractor.bottomCenterLedIndex(bottomCount)
+                for (segmentIdx in bottomCount - 1 downTo center + 1) {
+                    addBottomLed(segmentIdx, sideMode)
+                }
+            }
+
+            "bottom_center_to_right" -> {
+                val center = LedDataExtractor.bottomCenterLedIndex(bottomCount)
+                for (segmentIdx in center until bottomCount) {
+                    addBottomLed(segmentIdx, sideMode)
+                }
+            }
+
+            "bottom_left_to_center" -> {
+                val center = LedDataExtractor.bottomCenterLedIndex(bottomCount)
+                for (segmentIdx in 0 until center) {
+                    addBottomLed(segmentIdx, sideMode)
                 }
             }
 
@@ -237,42 +255,4 @@ fun calculateLedPositions(
     }
 
     return positions
-}
-
-fun getEdgeOrder(startCorner: String, direction: String): List<String> {
-    return when (startCorner) {
-        "top_left" -> {
-            if (direction == "clockwise") {
-                listOf("top_lr", "right_tb", "bottom_rl", "left_bt")
-            } else {
-                listOf("left_tb", "bottom_lr", "right_bt", "top_rl")
-            }
-        }
-
-        "top_right" -> {
-            if (direction == "clockwise") {
-                listOf("right_tb", "bottom_rl", "left_bt", "top_lr")
-            } else {
-                listOf("top_rl", "left_tb", "bottom_lr", "right_bt")
-            }
-        }
-
-        "bottom_right" -> {
-            if (direction == "clockwise") {
-                listOf("bottom_rl", "left_bt", "top_lr", "right_tb")
-            } else {
-                listOf("right_bt", "top_rl", "left_tb", "bottom_lr")
-            }
-        }
-
-        "bottom_left" -> {
-            if (direction == "clockwise") {
-                listOf("left_bt", "top_lr", "right_tb", "bottom_rl")
-            } else {
-                listOf("bottom_lr", "right_bt", "top_rl", "left_tb")
-            }
-        }
-
-        else -> listOf("top_lr", "right_tb", "bottom_rl", "left_bt")
-    }
 }

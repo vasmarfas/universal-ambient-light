@@ -1,6 +1,7 @@
 package com.vasmarfas.UniversalAmbientLight.ui.led
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LedLayoutGeometryTest {
@@ -21,5 +22,19 @@ class LedLayoutGeometryTest {
     @Test
     fun `LED rectangles do not overlap the neighbours`() {
         assertEquals(listOf(100f, 100f, 100f, 100f), topSide().map { it.rectSize.width })
+    }
+
+    @Test
+    fun `a bottom center start without bottom LEDs draws no phantom LED`() {
+        for (direction in listOf("clockwise", "counterclockwise")) {
+            val positions = calculateLedPositions(
+                topLed = 2, rightLed = 2, bottomLed = 0, leftLed = 2,
+                startCorner = "bottom_center", direction = direction,
+                sideTop = "enabled", sideRight = "enabled", sideBottom = "enabled", sideLeft = "enabled",
+                bottomGap = 0, width = 400f, height = 200f, padding = 0f, scanDepth = 10,
+            )
+            assertEquals(direction, 6, positions.size)
+            assertTrue(direction, positions.all { it.position.y < 200f - 10 })
+        }
     }
 }
