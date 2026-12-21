@@ -95,6 +95,27 @@ class LedDataExtractorTest {
     }
 
     @Test
+    fun `bottom center start without bottom leds adds no phantom led`() {
+        for (direction in listOf("clockwise", "counterclockwise")) {
+            val leds = LedDataExtractor.extractPerimeterPixels(
+                horizontalHalves(),
+                SIZE,
+                SIZE,
+                LedLayout(
+                    topLed = 2,
+                    rightLed = 2,
+                    leftLed = 2,
+                    startCorner = "bottom_center",
+                    direction = direction,
+                ),
+                null,
+            )
+            assertEquals(direction, 6, leds.size)
+            assertArrayEquals(direction, arrayOf(GREEN, RED, RED, RED, RED, GREEN), leds)
+        }
+    }
+
+    @Test
     fun `an unknown start corner falls back to the default order`() {
         val leds = topLeds(halves(), LedLayout(topLed = 4, startCorner = "somewhere"))
         assertArrayEquals(arrayOf(RED, RED, GREEN, GREEN), leds)

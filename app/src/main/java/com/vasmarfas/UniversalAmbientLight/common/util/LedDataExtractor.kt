@@ -302,8 +302,10 @@ object LedDataExtractor {
 
                 "bottom_center_to_left" -> {
                     val center = bottomCenterLedIndex(bottomCount)
-                    for (position in 0..center) {
-                        fillBottomSegment(center - position, sideMode)
+                    if (bottomCount > 0) {
+                        for (position in 0..center) {
+                            fillBottomSegment(center - position, sideMode)
+                        }
                     }
                 }
 

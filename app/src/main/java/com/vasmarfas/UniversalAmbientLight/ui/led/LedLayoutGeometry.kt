@@ -186,8 +186,10 @@ fun calculateLedPositions(
 
             "bottom_center_to_left" -> {
                 val center = LedDataExtractor.bottomCenterLedIndex(bottomCount)
-                for (position in 0..center) {
-                    addBottomLed(center - position, sideMode)
+                if (bottomCount > 0) {
+                    for (position in 0..center) {
+                        addBottomLed(center - position, sideMode)
+                    }
                 }
             }
 

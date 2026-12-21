@@ -82,6 +82,25 @@ class LedLayoutTestPatternTest {
     }
 
     @Test
+    fun `bottom center start without bottom LEDs lights no phantom LED`() {
+        for (direction in listOf("clockwise", "counterclockwise")) {
+            val leds = LedLayoutTestPattern.build(
+                LedLayout(
+                    topLed = 1, rightLed = 1, leftLed = 1,
+                    startCorner = "bottom_center", direction = direction,
+                )
+            )
+            val expected = if (direction == "clockwise") {
+                intArrayOf(0xFFFF00, 0xFF0000, 0x00FF00)
+            } else {
+                intArrayOf(0x00FF00, 0xFF0000, 0xFFFF00)
+            }
+            assertEquals(direction, expected.size, leds.size)
+            expected.forEachIndexed { i, color -> assertEquals(direction, color, rgb(leds[i])) }
+        }
+    }
+
+    @Test
     fun `bottom gap keeps physical LED slots black`() {
         val leds = LedLayoutTestPattern.build(LedLayout(
             topLed = 1, rightLed = 1, bottomLed = 6, leftLed = 1,
