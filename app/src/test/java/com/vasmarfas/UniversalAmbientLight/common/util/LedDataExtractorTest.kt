@@ -10,6 +10,31 @@ import org.junit.Test
 class LedDataExtractorTest {
 
     @Test
+    fun `bottom center keeps both directions when reusing the buffer with an offset`() {
+        for (direction in listOf("clockwise", "counterclockwise")) {
+            for (bottom in listOf(0, 3, 4)) {
+                val reference = LedDataExtractor.extractPerimeterPixels(
+                    halves(), SIZE, SIZE,
+                    LedLayout(topLed = 4, rightLed = 2, leftLed = 2, bottomLed = bottom,
+                        startCorner = "bottom_center", direction = direction),
+                    null
+                )
+                val buffer = Array(reference.size) { ColorRgb(0, 0, 0) }
+                for (offset in listOf(-13, -1, 1, 13)) {
+                    val leds = LedDataExtractor.extractPerimeterPixels(
+                        halves(), SIZE, SIZE,
+                        LedLayout(topLed = 4, rightLed = 2, leftLed = 2, bottomLed = bottom,
+                            startCorner = "bottom_center", direction = direction, ledOffset = offset),
+                        buffer
+                    )
+                    assertSame(buffer, leds)
+                    assertArrayEquals(Array(leds.size) { reference[Math.floorMod(it - offset, leds.size)] }, leds)
+                }
+            }
+        }
+    }
+
+    @Test
     fun `a uniform frame lights every led with its color`() {
         val leds = LedDataExtractor.extractPerimeterPixels(
             uniform(GREY), SIZE, SIZE,

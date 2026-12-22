@@ -132,32 +132,9 @@
   <string name="camera_full_frame_instruction">The whole frame goes to the LEDs, corners are not used</string>
   <string name="camera_external_hint">This is an external camera. If it is an HDMI grabber, turn on Whole frame in the camera menu.</string>
   <string name="camera_choose">Choose camera</string>
+  <string name="camera_bind_error">Failed to open camera: %1$s</string>
   <!-- Capture Method -->
   <string name="pref_title_capture_method">Capture Method</string>
-  <string-array name="pref_list_capture_method">
-    <item>MediaProjection (Standard)</item>
-    <item>Scrcpy (ADB, ~30ms) ★★★★★</item>
-    <item>ADB Stream (H.264, ~50ms)</item>
-    <item>Screencap (Shell / ADB)</item>
-    <item>Screencap (Root)</item>
-    <item>ADB (Screenshot, ~200ms)</item>
-    <item>Accessibility (Android 11+)</item>
-    <item>MTK Hardware Capture (Root)</item>
-    <item>MStar MI_CAP Hardware Capture (Root)</item>
-    <item>MStar VSS Hardware Capture (Root)</item>
-  </string-array>
-  <string-array name="pref_list_capture_method_values">
-    <item>media_projection</item>
-    <item>scrcpy</item>
-    <item>adb_stream</item>
-    <item>screencap_shell</item>
-    <item>screencap_root</item>
-    <item>adb_local</item>
-    <item>accessibility</item>
-    <item>mtk_thal_capture</item>
-    <item>mtk_micap_capture</item>
-    <item>mstar_vss_capture</item>
-  </string-array>
 
   <string name="pref_title_adb_port">ADB Port</string>
   <string name="pref_btn_adb_pair">Test ADB Connection</string>
@@ -538,10 +515,9 @@
   <string name="rating_dialog_report_issue">Report Issue</string>
   <string name="rating_dialog_cancel">Cancel</string>
   <string name="github_issues_url">https://github.com/vasmarfas/universal-ambient-light/issues</string>
-  <string name="accessibility_service_description">Lets Universal Ambient Light capture the screen for the ambient lighting and press TV buttons on commands from a paired phone.</string>
   <string name="accessibility_enable_prompt">Please enable the Accessibility Service for Universal Ambient Light</string>
   <string name="accessibility_disclosure_title">Accessibility Permission Required</string>
-  <string name="accessibility_disclosure_message">This app uses the AccessibilityService API to capture screen content. This is required to analyze colors on your screen and sync them with your background lights (Ambilight) in real-time.\n\nThe screen data is processed locally on your device, is never saved, and is never transmitted to any third-party servers.\n\nIf you do not agree, you cannot use this capture mode.</string>
+  <string name="accessibility_disclosure_message">This app uses the AccessibilityService API to capture screen content. This is required to analyze colors on your screen and sync them with your background lights (Ambilight) in real-time.\n\nHyperion sends screen or camera frames to the configured server without encryption. Use a trusted network.\n\nIf you do not agree, you cannot use this capture mode.</string>
   <string name="accessibility_disclosure_button_deny">Deny</string>
   <string name="accessibility_disclosure_button_accept">Agree &amp; Continue</string>
 
@@ -559,9 +535,6 @@
   <string name="adb_grant_title">Autostart permissions</string>
   <string name="adb_grant_description">Uses ADB once to allow screen capture without a confirmation dialog, windows over other apps and unrestricted background work. Without them Android 10+ cannot bring the lighting back by itself after the TV wakes up or reboots. Usage access comes along: with it the lighting knows which app is on screen and uses the per-app delay.</string>
   <string name="adb_grant_btn">Grant via ADB</string>
-  <string name="adb_grant_success">Done: screen capture without confirmation, windows over other apps and background work are allowed.</string>
-  <string name="adb_grant_partial">Not applied: %1$s. This firmware may not support it.</string>
-  <string name="adb_grant_failed">Could not grant permissions: %1$s</string>
   <string name="adb_pair_port_not_found">Pairing port not found. Open \"Pair device with pairing code\" and keep that screen open.</string>
   <string name="pref_group_remote">Remote control</string>
   <string name="remote_host_title">Control from a phone</string>
@@ -933,6 +906,7 @@
     <string name="remote_layout_test_timeout">Timed out waiting for USB permission on the TV</string>
     <string name="remote_layout_test_denied">USB permission or LED test start denied on the TV</string>
     <string name="led_layout_direct_test">Show LED layout test</string>
-    <string name="error_mstar_capture_stopped">MStar hardware capture stopped: %1$s</string>
-    <string name="error_micap_root_required">MI_CAP hardware capture needs root. Grant su to the app, or run ADB as root on the TV (adb tcpip 5555 on a rooted adbd). Details: %1$s</string>
+  <string name="hyperion_network_notice">Hyperion sends screen or camera frames to the configured server without encryption. Use a trusted network.</string>
+  <string name="pref_title_battery_settings">Battery optimization</string>
+  <string name="pref_summary_battery_settings">Open Android settings to manage background activity</string>
 </resources>

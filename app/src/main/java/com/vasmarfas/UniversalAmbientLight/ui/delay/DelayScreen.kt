@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.vasmarfas.UniversalAmbientLight.BuildConfig
 import com.vasmarfas.UniversalAmbientLight.R
 import com.vasmarfas.UniversalAmbientLight.common.input.TvApps
 import com.vasmarfas.UniversalAmbientLight.common.remote.RemoteClient
@@ -46,10 +47,8 @@ import com.vasmarfas.UniversalAmbientLight.common.util.ForegroundApp
 import com.vasmarfas.UniversalAmbientLight.ui.components.ValueSlider
 import com.vasmarfas.UniversalAmbientLight.ui.remote.LocalRemote
 import com.vasmarfas.UniversalAmbientLight.ui.remote.rememberSettingsPreferences
-import com.vasmarfas.UniversalAmbientLight.ui.settings.AdbPairingDialog
+import com.vasmarfas.UniversalAmbientLight.ui.settings.AdbDialog
 import com.vasmarfas.UniversalAmbientLight.ui.settings.ClickablePreference
-import com.vasmarfas.UniversalAmbientLight.ui.settings.LocalAdbActions
-import com.vasmarfas.UniversalAmbientLight.ui.settings.RemoteAdbActions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -165,7 +164,9 @@ fun DelayScreen(onBackClick: () -> Unit, onCalibrateClick: () -> Unit) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error
                 )
-                TextButton(onClick = { showAdb = true }) { Text(stringResource(R.string.adb_grant_btn)) }
+                if (BuildConfig.FLAVOR == "full") {
+                    TextButton(onClick = { showAdb = true }) { Text(stringResource(R.string.adb_grant_btn)) }
+                }
             }
             if (profiles.isEmpty()) {
                 Text(
@@ -206,10 +207,7 @@ fun DelayScreen(onBackClick: () -> Unit, onCalibrateClick: () -> Unit) {
         )
     }
     if (showAdb) {
-        val actions = remember(remote != null) {
-            if (remote != null) RemoteAdbActions() else LocalAdbActions(context, prefs)
-        }
-        AdbPairingDialog(context = context, actions = actions, onDismiss = { showAdb = false })
+        AdbDialog(context, prefs) { showAdb = false }
     }
 }
 

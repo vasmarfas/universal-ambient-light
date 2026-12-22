@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="play_update_ready">Oppdateringen er lastet ned. Vil du starte appen på nytt for å installere den?</string>
+</resources>

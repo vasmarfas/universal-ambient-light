@@ -2,9 +2,8 @@ package com.vasmarfas.UniversalAmbientLight.ui.settings
 
 import android.content.Context
 import android.widget.Toast
+import com.vasmarfas.UniversalAmbientLight.common.AlternativeCapture
 import com.vasmarfas.UniversalAmbientLight.common.util.CaptureAvailabilityMonitor
-import com.vasmarfas.UniversalAmbientLight.common.MStarVssCaptureEncoder
-import com.vasmarfas.UniversalAmbientLight.common.MtkMicapCaptureEncoder
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.background
@@ -38,7 +37,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.vasmarfas.UniversalAmbientLight.common.AccessibilityCaptureService
 import com.vasmarfas.UniversalAmbientLight.common.CameraCatalog
-import com.vasmarfas.UniversalAmbientLight.common.MtkThalCaptureEncoder
 import com.vasmarfas.UniversalAmbientLight.common.remote.RemoteProtocol
 import com.vasmarfas.UniversalAmbientLight.common.remote.RemoteSession
 import com.vasmarfas.UniversalAmbientLight.common.util.AnalyticsHelper
@@ -84,33 +82,22 @@ internal fun ColumnScope.CaptureSection(prefs: Preferences, state: SettingsScree
             val remoteCaps = remote?.caps
             // Проверку локального устройства ведёт Handler-хелпер, а не Compose-корутина.
             // В режиме пульта используем только объявленные телевизором возможности.
-            val localCapture = remote == null
-            var mtkAvailable by remember(localCapture) {
-                mutableStateOf(localCapture && CaptureAvailabilityMonitor.isAvailable(context))
-            }
-            // MI_CAP is checked in the background, like the other hardware methods, and its
-            // result must reach the list on its own: the monitor above stops as soon as
-            // another method is available, and MI_CAP then stayed disabled.
-            var micapAvailable by remember(localCapture) {
-                mutableStateOf(localCapture && MtkMicapCaptureEncoder.isAvailable(context))
-            }
-            DisposableEffect(localCapture) {
-                val micapMonitor = if (localCapture && !micapAvailable) {
-                    CaptureAvailabilityMonitor(
-                        mIsAvailable = { MtkMicapCaptureEncoder.isAvailable(context) },
-                        mOnAvailable = { micapAvailable = true },
-                    ).also { it.start() }
-                } else null
-                val monitor = if (localCapture && !mtkAvailable) {
-                    CaptureAvailabilityMonitor(
-                        mIsAvailable = { CaptureAvailabilityMonitor.isAvailable(context) },
-                        mOnAvailable = { mtkAvailable = true },
-                    ).also { it.start() }
-                } else null
-                onDispose {
-                    monitor?.stop()
-                    micapMonitor?.stop()
-                }
+            val local = remote == null
+            var availableHardware by remember(local) { mutableStateOf(emptySet<String>()) }
+            DisposableEffect(local, context) {
+                val monitors = if (local) AlternativeCapture.hardwareChecks.mapNotNull { (method, check) ->
+                    if (check(context, true)) {
+                        availableHardware = availableHardware + method
+                        null
+                    } else {
+                        CaptureAvailabilityMonitor(
+                            mIsAvailable = { check(context, false) },
+                            mChecksRemaining = 80,
+                            mOnAvailable = { availableHardware = availableHardware + method },
+                        ).also { it.start() }
+                    }
+                } else emptyList()
+                onDispose { monitors.forEach { it.stop() } }
             }
             ListPreference(
                 prefs = prefs,
@@ -119,7 +106,7 @@ internal fun ColumnScope.CaptureSection(prefs: Preferences, state: SettingsScree
                 entriesRes = R.array.pref_list_capture_method,
                 entryValuesRes = R.array.pref_list_capture_method_values,
                 recomposeKey = state.captureMethod to state.captureMethodRevision,
-                disabledIndices = remember(remoteCaps, mtkAvailable, micapAvailable) {
+                disabledIndices = remember(remoteCaps, availableHardware) {
                     val entryValues =
                         context.resources.getStringArray(R.array.pref_list_capture_method_values)
                     entryValues.indices.filter { index ->
@@ -127,9 +114,7 @@ internal fun ColumnScope.CaptureSection(prefs: Preferences, state: SettingsScree
                         if (remoteCaps != null) {
                             value !in remoteCaps.methods
                         } else {
-                            (value == "mtk_thal_capture" && !MtkThalCaptureEncoder.isAvailable()) ||
-                                (value == "mtk_micap_capture" && !micapAvailable) ||
-                                (value == "mstar_vss_capture" && !MStarVssCaptureEncoder.isAvailable())
+                            value !in availableHardware && !AlternativeCapture.available(value)
                         }
                     }.toSet()
                 },
@@ -180,7 +165,7 @@ internal fun ColumnScope.CaptureSection(prefs: Preferences, state: SettingsScree
                 }
             )
 
-            if (state.captureMethod == "adb_local" || state.captureMethod == "adb_stream" || state.captureMethod == "scrcpy") {
+            if (state.captureMethod in listOf("adb_local", "adb_stream", "scrcpy")) {
                 EditTextPreference(
                     prefs = prefs,
                     keyRes = R.string.pref_key_adb_port,
@@ -287,15 +272,10 @@ internal fun ColumnScope.CaptureSection(prefs: Preferences, state: SettingsScree
             title = stringResource(R.string.pref_title_capture_quality),
             entriesRes = R.array.pref_list_capture_quality,
             entryValuesRes = R.array.pref_list_capture_quality_values,
-            // Пресеты «720p–2160p» задают высоту кадра старого метода MediaProjection и
-            // нужны ему. Для MI_CAP качество означает ширину кадра на выходе: там эти
-            // пресеты недоступны; уже сохранённое значение метод ограничивает сам.
-            disabledIndices = if (state.captureMethod == "mtk_micap_capture") {
+            disabledIndices = AlternativeCapture.qualityLimits[state.captureMethod]?.let { limit ->
                 val values = context.resources.getStringArray(R.array.pref_list_capture_quality_values)
-                values.indices.filter { (values[it].toIntOrNull() ?: 0) > 512 }.toSet()
-            } else {
-                emptySet()
-            },
+                values.indices.filter { (values[it].toIntOrNull() ?: 0) > limit }.toSet()
+            } ?: emptySet(),
             onValueChange = { newQuality ->
                 val qualityInt = newQuality.toIntOrNull() ?: 128
                 AnalyticsHelper.logCaptureQualityChanged(context, qualityInt)

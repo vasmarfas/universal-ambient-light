@@ -66,22 +66,16 @@ android {
         // GitHub / RuStore: full feature set, including the AccessibilityService capture
         // fallback and accessibility-assisted ADB auto-pairing.
         create("full") {
+            externalNativeBuild.cmake.arguments("-DUAL_VENDOR_CAPTURE=ON")
             dimension = "distribution"
             buildConfigField("boolean", "HAS_ACCESSIBILITY", "true")
-            // The MI_CAP capture server is built into this flavor only.
-            buildConfigField("boolean", "HAS_MICAP_CAPTURE", "true")
-            externalNativeBuild {
-                cmake {
-                    arguments("-DUA_MICAP_CAPTURE_SERVER=ON")
-                }
-            }
         }
         // Google Play: no AccessibilityService (the API is disallowed here without an
         // eligible accessibility-tool use case). Screen capture stays on MediaProjection.
         create("playstore") {
+            externalNativeBuild.cmake.arguments("-DUAL_VENDOR_CAPTURE=OFF")
             dimension = "distribution"
             buildConfigField("boolean", "HAS_ACCESSIBILITY", "false")
-            buildConfigField("boolean", "HAS_MICAP_CAPTURE", "false")
         }
     }
 
@@ -124,6 +118,8 @@ android {
         }
     }
 
+    sourceSets.getByName("testFull").kotlin.directories.add("src/test/full")
+
     testOptions {
         // Заглушки android.jar возвращают значения по умолчанию вместо исключения:
         // тестируемые классы зовут android.util.Log, и без этого JVM-тесты падали бы на нём.
@@ -164,8 +160,8 @@ dependencies {
     // Integration with activities
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.navigation.compose)
-    implementation(libs.app.update)
-    implementation(libs.app.update.ktx)
+    "playstoreImplementation"(libs.app.update)
+    "playstoreImplementation"(libs.app.update.ktx)
     implementation(libs.play.review)
     implementation(libs.play.review.ktx)
     implementation(libs.zxing.core)

@@ -288,15 +288,6 @@ class MtkThalCaptureEncoder(
          * Разбор вывода [PROBE_COMMAND]. Если подходят оба варианта, выбирается старый:
          * этот путь проверен на своих прошивках, и поведение на них не меняется.
          */
-        internal fun parseFirmwareVariant(probeOutput: String): MtkFirmwareVariant {
-            val markers = probeOutput.lines().map { it.trim() }.toSet()
-            return when {
-                PROBE_LEGACY in markers -> MtkFirmwareVariant.LEGACY_HIDL
-                PROBE_AIDL in markers -> MtkFirmwareVariant.AIDL
-                else -> MtkFirmwareVariant.NONE
-            }
-        }
-
         private fun probeVariantBlocking(): MtkFirmwareVariant {
             return try {
                 val process = Runtime.getRuntime().exec(arrayOf("su", "-c", PROBE_COMMAND))
@@ -314,7 +305,7 @@ class MtkThalCaptureEncoder(
                     )
                     return MtkFirmwareVariant.NONE
                 }
-                val variant = parseFirmwareVariant(process.inputStream.bufferedReader().readText())
+                val variant = MtkFirmwareVariant.parse(process.inputStream.bufferedReader().readText())
                 Log.i(TAG, "Firmware variant: $variant")
                 variant
             } catch (e: Exception) {

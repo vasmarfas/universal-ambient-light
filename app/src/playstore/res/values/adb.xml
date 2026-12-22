@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_summary_adb_pair">ADB Stream supports wireless pairing. Scrcpy and ADB Screenshot need an existing ADB TCP port.</string>
+    <string name="adb_pair_instruction">ADB can capture the screen for lighting and send input from a paired phone. Hyperion can receive screen frames over the network. Only authorize devices you trust.</string>
+    <string name="remote_host_enable_summary">A paired phone can start screen capture and control this TV, including buttons, pointer and text input.</string>
+    <string name="remote_error_activity_blocked">Open the app on the TV to continue.</string>
+    <string name="remote_error_background_start">Android blocked background startup. Open the app on the TV.</string>
+    <string name="calibration_no_usage_access">The delay applies to all apps. For per-app delay, enable usage access in Android settings on the TV.</string>
+    <string name="delay_no_usage_access">For per-app delay, enable usage access in Android settings on the TV.</string>
+    <string name="tv_remote_no_cursor">To show the cursor, allow display over other apps in Android settings on the TV.</string>
+    <string name="remote_input_needs_adb">Set up ADB on the TV to use this action (%1$s).</string>
+    <string name="adb_legacy_title">ADB TCP for scrcpy and ADB Screenshot</string>
+    <string name="adb_legacy_btn">Check ADB TCP connection</string>
+    <string name="adb_test_failed">Connection failed: %1$s\n\nCheck the selected ADB mode and port on this device.</string>
+    <string name="adb_grant_description">Manage permissions in Android settings on this device.</string>
+    <string name="autostart_permissions_missing">Android may ask for screen capture permission after sleep.</string>
+</resources>

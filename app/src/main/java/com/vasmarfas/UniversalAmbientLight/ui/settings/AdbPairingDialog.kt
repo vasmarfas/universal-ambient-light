@@ -360,23 +360,24 @@ fun AdbPairingDialog(
                         }
                     }
 
-                    // Разовая выдача разрешений через ADB — то, на чём держится автозапуск ТВ
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = stringResource(R.string.adb_grant_title),
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(R.string.adb_grant_description),
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    OutlinedButton(
-                        enabled = !testing,
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = { run({ actions.grantPermissions() }) }
-                    ) { Text(stringResource(R.string.adb_grant_btn)) }
+                    if (info?.grantsAvailable == true) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = stringResource(R.string.adb_grant_title),
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(R.string.adb_grant_description),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        OutlinedButton(
+                            enabled = !testing,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { run({ actions.grantPermissions() }) }
+                        ) { Text(stringResource(R.string.adb_grant_btn)) }
+                    }
                 }
 
                 // Состояние и прогресс всегда на виду, под областью прокрутки.

@@ -7,6 +7,7 @@ import com.vasmarfas.UniversalAmbientLight.common.AccessibilityCaptureService
 import com.vasmarfas.UniversalAmbientLight.common.remote.RemoteProtocol
 import com.vasmarfas.UniversalAmbientLight.common.remote.RemoteSession
 import com.vasmarfas.UniversalAmbientLight.common.util.AdbAutoPair
+import com.vasmarfas.UniversalAmbientLight.common.util.AdbGrants
 import com.vasmarfas.UniversalAmbientLight.common.util.AdbSetup
 import com.vasmarfas.UniversalAmbientLight.common.util.DevOptionsHelper
 import com.vasmarfas.UniversalAmbientLight.common.util.Preferences
@@ -18,6 +19,7 @@ class AdbDialogStatus(
     val adbEnabled: Boolean,
     val sdkInt: Int,
     val autoPairAvailable: Boolean,
+    val grantsAvailable: Boolean,
 )
 
 /**
@@ -60,7 +62,8 @@ class LocalAdbActions(context: Context, private val prefs: Preferences) : AdbAct
             status.developerOptions,
             status.adbEnabled,
             status.sdkInt,
-            BuildConfig.HAS_ACCESSIBILITY
+            BuildConfig.HAS_ACCESSIBILITY,
+            BuildConfig.FLAVOR == "full",
         )
     }
 
@@ -90,7 +93,7 @@ class LocalAdbActions(context: Context, private val prefs: Preferences) : AdbAct
             AdbSetup.Outcome(false, mContext.getString(R.string.adb_pair_failed, result.message))
     }
 
-    override fun grantPermissions() = AdbSetup.grantPermissions(mContext)
+    override fun grantPermissions() = AdbGrants.grantPermissions(mContext)
 
     /** Автосопряжению нужна включённая служба доступности на этом устройстве. */
     fun accessibilityReady() = AccessibilityCaptureService.isAvailable()
@@ -106,7 +109,8 @@ class RemoteAdbActions : AdbActions {
             reply.optBoolean("dev"),
             reply.optBoolean("adb"),
             reply.optInt("sdk"),
-            reply.optBoolean("autopair")
+            BuildConfig.HAS_ACCESSIBILITY && reply.optBoolean("autopair"),
+            BuildConfig.FLAVOR == "full" && reply.optBoolean("grants", reply.optBoolean("autopair")),
         )
     }
 

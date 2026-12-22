@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_title">Обновление приложения</string>
+    <string name="update_offer">На GitHub доступна версия %1$s. Скачать и установить? Android может запросить разрешение на установку из этого источника.</string>
+    <string name="update_permission">Для продолжения разрешите установку из этого источника в настройках Android.</string>
+    <string name="update_progress">Загружено %1$d%%</string>
+    <string name="update_installing">Установка обновления</string>
+    <string name="update_failed">Не удалось обновить приложение. Проверьте подключение, свободное место и разрешение на установку. Для обновления нужна та же подпись APK.</string>
+    <string name="update_download">Скачать и установить</string>
+</resources>

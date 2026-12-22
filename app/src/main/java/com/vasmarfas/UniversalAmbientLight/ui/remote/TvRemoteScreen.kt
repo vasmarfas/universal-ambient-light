@@ -113,8 +113,7 @@ import com.vasmarfas.UniversalAmbientLight.common.input.TvInput
 import com.vasmarfas.UniversalAmbientLight.common.remote.RemoteClient
 import com.vasmarfas.UniversalAmbientLight.common.remote.RemoteProtocol
 import com.vasmarfas.UniversalAmbientLight.common.remote.RemoteSession
-import com.vasmarfas.UniversalAmbientLight.ui.settings.AdbPairingDialog
-import com.vasmarfas.UniversalAmbientLight.ui.settings.RemoteAdbActions
+import com.vasmarfas.UniversalAmbientLight.ui.settings.AdbDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -327,15 +326,10 @@ fun TvRemoteScreen(onBackClick: () -> Unit) {
     }
 
     if (showAdb) {
-        val actions = remember { RemoteAdbActions() }
-        AdbPairingDialog(
-            context = context,
-            actions = actions,
-            onDismiss = {
-                showAdb = false
-                scope.launch { prepare() }
-            }
-        )
+        AdbDialog(context, null) {
+            showAdb = false
+            scope.launch { prepare() }
+        }
     }
 }
 

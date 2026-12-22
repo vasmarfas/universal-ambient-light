@@ -277,10 +277,7 @@ object UsbSerialPermissionHelper {
                 // Тосты YaOS X тоже не показывает: причина должна остаться на главном экране.
                 // Работающую подсветку так не трогаем, иначе экран решил бы, что она остановлена
                 if (!ScreenGrabberService.sInstanceRunning) {
-                    ScreenGrabberService.notifyNotStarted(
-                        context.applicationContext,
-                        context.getString(R.string.usb_permission_no_dialog)
-                    )
+                    ScreenGrabberService.notifyNotStarted(context.getString(R.string.usb_permission_no_dialog))
                 }
                 onDenied?.invoke()
             }, DIALOG_TIMEOUT_MS)

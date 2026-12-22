@@ -1,9 +1,7 @@
 package com.vasmarfas.UniversalAmbientLight.ui.led
 
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
@@ -136,26 +134,16 @@ fun LedLayoutScreen(
     DisposableEffect(context, remote?.tv?.id) {
         // Подтверждение запуска приходит от сервиса после подключения к контроллеру.
         // Отдельно отслеживаем ошибки, чтобы переключатель не оставался включённым.
-        val receiver = if (remote == null) object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context, intent: Intent) {
-                val error = intent.getStringExtra(ScreenGrabberService.BROADCAST_ERROR)
-                if (layoutTestEnabled && !intent.getBooleanExtra(
-                        ScreenGrabberService.BROADCAST_LAYOUT_TEST_CONNECTED, false
-                    ) && !error.isNullOrBlank()) {
-                    layoutTestEnabled = false
-                    Toast.makeText(context, error, Toast.LENGTH_LONG).show()
-                }
+        val listener = if (remote == null) ScreenGrabberService.StatusListener { status ->
+            val error = status.error
+            if (layoutTestEnabled && !status.layoutTestConnected && !error.isNullOrBlank()) {
+                layoutTestEnabled = false
+                Toast.makeText(context, error, Toast.LENGTH_LONG).show()
             }
         } else null
-        if (receiver != null) {
-            ContextCompat.registerReceiver(
-                context.applicationContext, receiver,
-                IntentFilter(ScreenGrabberService.BROADCAST_FILTER),
-                ContextCompat.RECEIVER_NOT_EXPORTED
-            )
-        }
+        if (listener != null) ScreenGrabberService.addStatusListener(listener)
         onDispose {
-            if (receiver != null) context.applicationContext.unregisterReceiver(receiver)
+            if (listener != null) ScreenGrabberService.removeStatusListener(listener)
             val wasActive = layoutTestPending || layoutTestEnabled
             layoutTestPending = false
             layoutTestEnabled = false
@@ -811,7 +799,7 @@ private fun sendLayoutTest(
     // Остановка не создаёт пустой сервис; для запуска из UI применяем тот же
     // foreground-путь, что и удалённое управление.
     if (!enabled && !ScreenGrabberService.sInstanceRunning) return true
-    val intent = android.content.Intent(context, ScreenGrabberService::class.java).apply {
+    val intent = Intent(context, ScreenGrabberService::class.java).apply {
         action = ScreenGrabberService.ACTION_LAYOUT_TEST
         putExtra(ScreenGrabberService.EXTRA_LAYOUT_TEST_ENABLED, enabled)
         putExtra(ScreenGrabberService.EXTRA_OUTPUT_ID, outputId)
@@ -847,7 +835,7 @@ private fun sendClearOnce(context: Context) {
     // Гасить нечего, когда сервис не работает, а startService в этот момент создал бы
     // пустой foreground-сервис с вечным уведомлением
     if (!ScreenGrabberService.sInstanceRunning) return
-    val intent = android.content.Intent(context, ScreenGrabberService::class.java).apply {
+    val intent = Intent(context, ScreenGrabberService::class.java).apply {
         action = ScreenGrabberService.ACTION_CLEAR
     }
     context.startService(intent)

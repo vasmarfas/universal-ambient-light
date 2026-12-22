@@ -7,6 +7,8 @@ import android.util.Log
 import com.vasmarfas.UniversalAmbientLight.common.util.AdbMdns.TLS_CONNECT
 import com.vasmarfas.UniversalAmbientLight.common.util.AdbMdns.TLS_PAIRING
 import java.net.InetAddress
+import java.net.NetworkInterface
+import java.net.SocketException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -45,7 +47,17 @@ object AdbMdns {
             override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
                 val host = serviceInfo.host
                 val port = serviceInfo.port
-                if (host != null && port > 0 && result.compareAndSet(null, Service(host, port))) {
+                if (host == null || port !in 1..65535) return
+                // В одной сети код сопряжения могут одновременно показывать несколько ТВ.
+                if (serviceType == TLS_PAIRING) {
+                    try {
+                        if (NetworkInterface.getByInetAddress(host) == null) return
+                    } catch (e: SocketException) {
+                        Log.w(TAG, "Cannot verify local pairing address", e)
+                        return
+                    }
+                }
+                if (result.compareAndSet(null, Service(host, port))) {
                     latch.countDown()
                 }
             }

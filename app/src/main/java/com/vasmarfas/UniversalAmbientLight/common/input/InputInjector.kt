@@ -1,5 +1,6 @@
 package com.vasmarfas.UniversalAmbientLight.common.input
 
+import android.content.ComponentName
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
@@ -47,8 +48,21 @@ class InputInjector(private val mContext: Context) {
         }
     }
 
-    /** Поднимает процесс заранее, чтобы первое нажатие на телефоне не ждало ADB. */
     @Throws(IOException::class)
+    fun launch(component: ComponentName, category: String?) {
+        val categoryArg = category?.let { " -c $it" }.orEmpty()
+        try {
+            AdbSetup.shell(
+                mContext,
+                "am start -a android.intent.action.MAIN$categoryArg -n ${component.flattenToShortString()}"
+            )
+        } catch (e: Exception) {
+            // Реализации ADB по-разному сообщают об обрыве соединения.
+            throw IOException(e.message, e)
+        }
+    }
+
+    /** Поднимает процесс заранее, чтобы первое нажатие на телефоне не ждало ADB. */
     fun prepare() {
         synchronized(mLock) {
             if (mShell == null) start()

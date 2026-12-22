@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_title">App update</string>
+    <string name="update_offer">Version %1$s is available on GitHub. Download and install it? Android may ask you to allow installations from this app.</string>
+    <string name="update_permission">Allow installations from this app in Android settings to continue.</string>
+    <string name="update_progress">Downloading update: %1$d%%</string>
+    <string name="update_installing">Installing update</string>
+    <string name="update_failed">Update failed. Check your connection, storage and installation permissions. Only releases signed with the same key can be installed.</string>
+    <string name="update_download">Download and install</string>
+</resources>

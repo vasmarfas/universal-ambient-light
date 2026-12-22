@@ -12,8 +12,8 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import android.view.WindowManager
+import com.vasmarfas.UniversalAmbientLight.BuildConfig
 import com.vasmarfas.UniversalAmbientLight.R
-import com.vasmarfas.UniversalAmbientLight.common.util.AdbSetup
 import com.vasmarfas.UniversalAmbientLight.common.util.PermissionHelper
 import org.json.JSONObject
 import java.io.IOException
@@ -122,16 +122,10 @@ class TvInput(context: Context) {
             }
             return
         }
-        val category = intent.categories?.firstOrNull()?.let { " -c $it" }.orEmpty()
-        try {
-            AdbSetup.shell(
-                mContext,
-                "am start -a android.intent.action.MAIN$category -n ${component.flattenToShortString()}"
-            )
-        } catch (e: Exception) {
-            // libadb бросает свои исключения, телефону нужна одна понятная причина
-            throw IOException(mContext.getString(R.string.remote_input_needs_adb, e.message ?: "?"), e)
+        if (BuildConfig.FLAVOR != "full") {
+            throw IOException(mContext.getString(R.string.remote_error_activity_blocked))
         }
+        mInjector.launch(component, intent.categories?.firstOrNull())
     }
 
     /** Телефон отключился: отпускаем кнопку и прячем курсор, чтобы ничего не залипло. */

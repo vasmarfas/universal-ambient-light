@@ -1,15 +1,19 @@
 # Privacy Policy
 
-**Effective Date:** 2026-01-26
+**Last revised:** 2026-12-22
 
 **Universal Ambient Light** ("we," "our," or "us") is committed to protecting your privacy. This Privacy Policy explains how we collect, use, and safeguard your information when you use our mobile application (the "Service").
 
 ## 1. Information Collection and Use
 
-### Screen Data (Media Projection)
-Our Service uses the Android Media Projection API (`FOREGROUND_SERVICE_MEDIA_PROJECTION`) to capture the colors displayed on your screen. 
-*   **Purpose:** This data is used solely in real-time to calculate the average colors for controlling your ambient lighting hardware (e.g., USB or Network-connected LEDs).
-*   **Privacy:** This screen data is processed locally on your device in volatile memory (RAM). It is **never** saved to storage, recorded, or transmitted to any external server or third party.
+### Screen and camera
+When you start MediaProjection capture, Android asks for permission to share your screen through MediaProjection. Camera mode uses the selected camera to sample the scene and calibrate the TV area. Both modes use image frames to control the lights. Stop capture from the app or its notification.
+
+If you choose scrcpy, ADB Stream or ADB Screenshot, the app uses an authorized Android Debug Bridge (ADB) connection to this device to capture screen frames for the lights. These modes can keep capturing while other apps are visible. Scrcpy runs a bundled video server without audio or input control. ADB Stream uses the system screen recorder and ADB Screenshot reads individual frames. The app stores the ADB key in its private files. To revoke access, remove the paired device or revoke debugging authorizations in Android developer options.
+
+If you enable phone control on a TV, a paired phone can change settings, start capture, launch apps and send button presses, text and pointer input through the TV. ADB setup can send a pairing code from the phone to the TV. Only pair devices you trust. To disconnect paired phones, change the pairing code on the TV. On compatible TCL TVs, the app can read the panel backlight level to adjust the lights.
+
+In the full build, you can also enable the accessibility service to take screenshots or select shell, root or device-specific capture where supported. The screencap fallback can write a temporary PNG to the app cache and attempts to delete it after reading. The full build also offers ADB permission grants and automatic pairing.
 
 ### Microphone (Color Music)
 The Color music effect uses the microphone (`RECORD_AUDIO`, `FOREGROUND_SERVICE_MICROPHONE`) or, if you choose "Sound of this device", the audio output of the device (Android Visualizer, `MODIFY_AUDIO_SETTINGS`) only while that effect is running.
@@ -17,9 +21,9 @@ The Color music effect uses the microphone (`RECORD_AUDIO`, `FOREGROUND_SERVICE_
 *   **Privacy:** Audio is processed locally in memory, block by block. It is **never** recorded, saved to storage, or transmitted to any external server or third party.
 
 ### USB and Network Communication
-The app communicates with external hardware (LED controllers) via USB (`android.hardware.usb.host`) or local network.
-*   **Data Transmitted:** Only color values and control commands are sent to your configured hardware.
-*   **No External Tracking:** We do not track or log the devices you connect to.
+Most outputs send color values and commands to the lights you configure. Hyperion and HyperHDR can receive image frames from your screen or camera over an unencrypted TCP connection. Anyone able to inspect that connection could see the frames. Use a trusted server and network. Review the server's own storage and access settings.
+
+Optional usage access lets the app identify the foreground app to apply its configured lighting delay.
 
 ### Storage Access
 We may request access to your device's storage (`READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`).
@@ -33,19 +37,15 @@ To function correctly, the app requires specific permissions:
 *   **Foreground Service:** To keep the ambient light service running effectively.
 *   **Boot Completed:** To automatically start the service when you turn on your device (if enabled in settings).
 *   **Post Notifications:** To show the persistent notification required for the foreground service.
-*   **Request Install Packages:** To allow the app to update itself if you are using a version distributed outside of the Play Store (e.g., GitHub Releases).
+
+### Updates
+The Google Play build uses Google Play for updates. The full build (GitHub and RuStore) contacts the GitHub releases API on startup. GitHub receives the request IP address and the app version in the user agent. If you accept an update, the app downloads the APK from GitHub, verifies it and asks the Android package installer to update this app. Android may request installation permission or confirmation. See the [GitHub privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 
 ## 3. Third-Party Services
 
-### Firebase Analytics and Crashlytics
-This Service uses **Firebase Analytics** and **Firebase Crashlytics** (provided by Google) to:
-*   **Analytics:** Collect anonymous usage statistics (e.g., which features are used, app version, Android version, connection protocol type). This helps us understand how the app is used and improve it.
-*   **Crashlytics:** Automatically collect crash reports and error logs to help us fix bugs and improve stability.
-*   **Data Collected:** We collect anonymous technical data (app version, Android version, device model, connection protocol preferences, feature usage). We do **not** collect personal information, IP addresses, or any data that can identify you personally.
-*   **Privacy:** All data is anonymized and aggregated. You cannot be identified from this data. Firebase Analytics respects your device's advertising ID opt-out settings.
-*   **Opt-out:** You can opt out of analytics by disabling "Share usage & diagnostics" in your device settings (Android Settings > Google > Ads > Reset advertising ID / Opt out of Ads Personalization).
+Release builds use Google Firebase. Analytics records usage events, app and device information and settings such as the controller protocol. Crashlytics reports crashes, stack traces and diagnostic logs. Performance Monitoring collects performance metrics such as startup and network timings. Remote Config retrieves configuration values. Depending on the SDK and settings, requests can include installation or app instance identifiers, advertising identifiers and network metadata. These services help diagnose problems and measure feature usage.
 
-The app is open-source, and its code is available for audit.
+See [Firebase privacy and security](https://firebase.google.com/support/privacy) for Google's data handling and retention practices. When reporting an issue, remove personal information and credentials from logs before posting.
 
 ## 4. Children’s Privacy
 
@@ -53,7 +53,7 @@ Our Service does not address anyone under the age of 13. We do not knowingly col
 
 ## 5. Security
 
-We value your trust. Since we do not collect personal data or transmit it to cloud servers, the risk of data breach is minimal. All processing happens locally on your device.
+Keep your controllers and lighting server on a trusted network. Do not expose unencrypted controller or image streams to the public internet. If you use ADB, disable debugging when you no longer need it.
 
 ## 6. Changes to This Privacy Policy
 

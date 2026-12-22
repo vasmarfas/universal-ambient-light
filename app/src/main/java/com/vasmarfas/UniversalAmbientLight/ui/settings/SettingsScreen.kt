@@ -289,14 +289,7 @@ fun SettingsScreen(
     }
 
     if (state.showAdbPairingDialog) {
-        val actions = remember(remote != null) {
-            if (remote != null) RemoteAdbActions() else LocalAdbActions(context, prefs)
-        }
-        AdbPairingDialog(
-            context = context,
-            actions = actions,
-            onDismiss = { state.showAdbPairingDialog = false }
-        )
+        AdbDialog(context, prefs) { state.showAdbPairingDialog = false }
     }
     ConnectionDialogs(prefs, state)
 }

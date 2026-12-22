@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_title">App-Update</string>
+    <string name="update_offer">Version %1$s ist auf GitHub verfügbar. Herunterladen und installieren? Android fragt eventuell nach der Berechtigung zur Installation aus dieser Quelle.</string>
+    <string name="update_permission">Erlaube die Installation aus dieser Quelle in den Android-Einstellungen.</string>
+    <string name="update_progress">%1$d%% heruntergeladen</string>
+    <string name="update_installing">Update wird installiert</string>
+    <string name="update_failed">Update fehlgeschlagen. Prüfe Verbindung, Speicherplatz und Installationsberechtigung. Die Version muss mit demselben Schlüssel signiert sein.</string>
+    <string name="update_download">Herunterladen und installieren</string>
+</resources>

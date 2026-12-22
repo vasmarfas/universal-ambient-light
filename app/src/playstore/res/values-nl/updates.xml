@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="play_update_ready">Update gedownload. De app opnieuw starten om de update te installeren?</string>
+</resources>

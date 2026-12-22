@@ -9,6 +9,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import com.vasmarfas.UniversalAmbientLight.BuildConfig
 import com.vasmarfas.UniversalAmbientLight.common.remote.RemoteSession
 import com.vasmarfas.UniversalAmbientLight.common.util.AnalyticsHelper
 import com.vasmarfas.UniversalAmbientLight.common.util.DeviceProfile
@@ -45,7 +46,7 @@ internal fun ColumnScope.GeneralSection(
         // Без согласия на запись экрана и права на окна поверх других Android 10+ не даёт
         // включить подсветку самой после сна ТВ — на телефоне это обычный диалог и не нужно
         val isTv = remember { DeviceProfile.isTv(context) }
-        if (remote != null || isTv) {
+        if (BuildConfig.FLAVOR == "full" && (remote != null || isTv)) {
             val ready = remember(remote?.caps) {
                 val caps = remote?.caps
                 if (remote != null) {
@@ -63,6 +64,13 @@ internal fun ColumnScope.GeneralSection(
                 onClick = { state.showAdbPairingDialog = true }
             )
         }
+        if (BuildConfig.FLAVOR == "playstore" && (remote != null || isTv)) {
+            ClickablePreference(
+                title = stringResource(R.string.tv_remote_adb_setup),
+                summary = stringResource(R.string.pref_summary_adb_pair),
+                onClick = { state.showAdbPairingDialog = true }
+            )
+        }
         CheckBoxPreference(
             prefs = prefs,
             keyRes = R.string.pref_key_standby_keepalive,
@@ -76,6 +84,13 @@ internal fun ColumnScope.GeneralSection(
                 )
             }
         )
+        if (remote == null && context is Activity) {
+            ClickablePreference(
+                title = stringResource(R.string.pref_title_battery_settings),
+                summary = stringResource(R.string.pref_summary_battery_settings),
+                onClick = { PermissionHelper.requestIgnoreBatteryOptimizations(context) }
+            )
+        }
         // Язык — интерфейса этого устройства, телевизору с телефона его не задают
         if (remote == null) ListPreference(
             prefs = prefs,

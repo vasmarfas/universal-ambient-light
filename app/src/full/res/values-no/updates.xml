@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_title">Appoppdatering</string>
+    <string name="update_offer">Versjon %1$s er tilgjengelig på GitHub. Vil du laste ned og installere den? Android kan be om tillatelse til å installere fra denne appen.</string>
+    <string name="update_permission">Tillat installasjon fra denne appen i Android-innstillingene for å fortsette.</string>
+    <string name="update_progress">Lastet ned %1$d%%</string>
+    <string name="update_installing">Installerer oppdatering</string>
+    <string name="update_failed">Oppdateringen mislyktes. Sjekk tilkobling, ledig plass og installasjonstillatelse. Versjonen må være signert med samme nøkkel.</string>
+    <string name="update_download">Last ned og installer</string>
+</resources>

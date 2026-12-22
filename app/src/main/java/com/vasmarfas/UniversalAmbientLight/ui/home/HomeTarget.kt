@@ -41,8 +41,9 @@ internal fun describeAddress(context: Context, prefs: Preferences): String {
 /** То же для главного экрана: основной контроллер и сколько включено рядом с ним. */
 internal fun describeTargets(context: Context, prefs: Preferences): String {
     val main = describeTarget(context, prefs)
-    val extra = ExtraOutputs.ids(prefs).count {
-        prefs.forOutput(it).getBoolean(R.string.pref_key_output_enabled)
+    // На Sony BRAVIA 4K VH22 в count попадал null до распаковки id в Int.
+    val extra = ExtraOutputs.ids(prefs).count { id: Int? ->
+        id != null && prefs.forOutput(id).getBoolean(R.string.pref_key_output_enabled)
     }
     return if (extra == 0) main else context.getString(R.string.home_target_with_extra, main, extra)
 }

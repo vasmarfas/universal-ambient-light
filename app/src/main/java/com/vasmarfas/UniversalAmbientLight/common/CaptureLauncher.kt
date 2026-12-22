@@ -39,9 +39,9 @@ object CaptureLauncher {
     /** Методы захвата, которые есть в этой сборке и работают на этом железе. */
     fun availableMethods(context: Context): List<String> =
         context.resources.getStringArray(R.array.pref_list_capture_method_values)
-            .filter { (it != "mtk_thal_capture" || MtkThalCaptureEncoder.isAvailable()) &&
-                (it != "mtk_micap_capture" || MtkMicapCaptureEncoder.isAvailable(context)) &&
-                (it != "mstar_vss_capture" || MStarVssCaptureEncoder.isAvailable()) }
+            .filter { method ->
+                AlternativeCapture.hardwareChecks[method]?.invoke(context, false) ?: AlternativeCapture.available(method)
+            }
 
     fun start(context: Context): Result {
         val app = context.applicationContext

@@ -35,10 +35,6 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.navigation.compose.rememberNavController
-import com.google.android.play.core.appupdate.AppUpdateManager
-import com.google.android.play.core.appupdate.AppUpdateManagerFactory
-import com.google.android.play.core.install.model.AppUpdateType
-import com.google.android.play.core.install.model.UpdateAvailability
 import com.vasmarfas.UniversalAmbientLight.common.AccessibilityCaptureService
 import com.vasmarfas.UniversalAmbientLight.common.BootActivity
 import com.vasmarfas.UniversalAmbientLight.common.ScreenGrabberService
@@ -99,7 +95,7 @@ class MainActivity : ComponentActivity() {
     private var mPermissionDeniedCount = 0
     private var mOverlayRequested = false
     private var mTclWarningShown = false
-    private lateinit var appUpdateManager: AppUpdateManager
+    private lateinit var mUpdates: AppUpdates
     private var mSessionStartTime: Long? = null
     private var mSessionEverConnected: Boolean = false
     private var mSessionMethod: String? = null
@@ -139,11 +135,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private val mMessageReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            val checked = intent.getBooleanExtra(ScreenGrabberService.BROADCAST_TAG, false)
-            val starting = intent.getBooleanExtra(ScreenGrabberService.BROADCAST_STARTING, false)
-            val error = intent.getStringExtra(ScreenGrabberService.BROADCAST_ERROR)
+    private val mStatusListener = object : ScreenGrabberService.StatusListener {
+        override fun onStatus(status: ScreenGrabberService.Status) {
+            val checked = status.running
+            val starting = status.starting
+            val error = status.error
             if (mLocalStartPending && !mLocalStartDispatched &&
                 !checked && !starting && error == null) return
             val wasRunning = mRecorderRunning
@@ -155,9 +151,8 @@ class MainActivity : ComponentActivity() {
             // с главного экрана, даже если команда пришла не из MainActivity.
             mLocalStartDispatched = checked || starting
             mLastError = if (checked || starting) null else error
-            mSleepAt = intent.getLongExtra(ScreenGrabberService.BROADCAST_SLEEP_AT, 0L)
-            val tclBlocked =
-                intent.getBooleanExtra(ScreenGrabberService.BROADCAST_TCL_BLOCKED, false)
+            mSleepAt = status.sleepAt
+            val tclBlocked = status.tclBlocked
 
             if (checked) mSessionEverConnected = true
 
@@ -170,10 +165,6 @@ class MainActivity : ComponentActivity() {
                 finishCaptureSession(reason)
             }
 
-            // Диалог и toast откладываем: onReceive выполняется на главном потоке, и показ
-            // окна прямо здесь задерживает доставку остальных широковещаний. К моменту
-            // выполнения активити могла начать закрываться — показ диалога на ней дал бы
-            // BadTokenException.
             if (tclBlocked && !mTclWarningShown) {
                 mTclWarningShown = true
                 window.decorView.post {
@@ -220,21 +211,14 @@ class MainActivity : ComponentActivity() {
         mMediaProjectionManager =
             getSystemService(MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
 
-        // Проверку обновлений Play откладываем на следующий цикл главного цикла — onCreate на ТВ должен быть дешёвым.
-        appUpdateManager = AppUpdateManagerFactory.create(this)
-        window.decorView.post { checkForUpdates() }
+        mUpdates = AppUpdates(this)
 
-        ContextCompat.registerReceiver(
-            this,
-            mMessageReceiver,
-            IntentFilter(ScreenGrabberService.BROADCAST_FILTER),
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
+        ScreenGrabberService.addStatusListener(mStatusListener)
         checkForInstance()
 
         requestStartupPermissions()
 
-        maybeRequestBatteryOptimizationExemption()
+        if (BuildConfig.FLAVOR == "full") maybeRequestBatteryOptimizationExemption()
 
         RemoteSession.init(this)
         RemoteSession.addListener(mRemoteListener)
@@ -246,6 +230,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             AppTheme {
                 val navController = rememberNavController()
+                mUpdates.Dialog()
                 val remote = rememberRemoteSnapshot()
                 val remoteActive = remote.tv != null
                 Surface(
@@ -350,24 +335,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        appUpdateManager
-            .appUpdateInfo
-            .addOnSuccessListener { appUpdateInfo ->
-                // Ответ Play Core мог прийти после закрытия активити — запуск IntentSender
-                // на мёртвом экземпляре бросает IllegalStateException
-                if (isFinishing || isDestroyed) return@addOnSuccessListener
-                if (appUpdateInfo.updateAvailability()
-                    == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS
-                ) {
-                    // Обновление уже идёт — продолжаем его.
-                    appUpdateManager.startUpdateFlowForResult(
-                        appUpdateInfo,
-                        AppUpdateType.IMMEDIATE,
-                        this,
-                        REQUEST_UPDATE_CODE
-                    )
-                }
-            }
+        mUpdates.onResume()
 
         // Если USB-устройство уже подключено при открытом приложении, сразу просим разрешение.
         val prefs = Preferences(this)
@@ -404,12 +372,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         RemoteSession.removeListener(mRemoteListener)
-        try {
-            unregisterReceiver(mMessageReceiver)
-        } catch (_: IllegalArgumentException) {
-            // Context.unregisterReceiver, в отличие от LocalBroadcastManager, бросает
-            // исключение, если приёмник не был зарегистрирован; для нас это не ошибка.
-        }
+        ScreenGrabberService.removeStatusListener(mStatusListener)
 
         if (usbAttachReceiverRegistered) {
             try {
@@ -645,7 +608,7 @@ class MainActivity : ComponentActivity() {
         }
 
         // Заодно пробуем общие shell-разрешения
-        PermissionHelper.tryGrantProjectMediaViaShell(this)
+        TclBypass.tryGrantProjectMediaViaShell(this)
 
         // Наложение спрашиваем один раз: если его не выдали, идём дальше к диалогу захвата.
         // Иначе на Fire TV Stick (Fire OS 7), где наложение не выдано, кнопка запуска
@@ -677,7 +640,7 @@ class MainActivity : ComponentActivity() {
             if (TclBypass.isTclDevice()) {
                 TclBypass.showTclHelpDialog(this) { requestScreenCapture() }
             } else {
-                PermissionHelper.showFullPermissionDialog(this) { requestScreenCapture() }
+                TclBypass.showFullPermissionDialog(this) { requestScreenCapture() }
             }
         } catch (e: Exception) {
             mLocalStartPending = false
@@ -766,15 +729,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_UPDATE_CODE) {
-            if (resultCode == RESULT_OK) {
-                AnalyticsHelper.logAppUpdateCompleted(this)
-            } else {
-                Log.e(TAG, "Update flow failed! Result code: $resultCode")
-                AnalyticsHelper.logAppUpdateCancelled(this)
-                // Если обновление отменено или не удалось, его можно запросить снова.
-            }
-        }
         if (requestCode == REQUEST_MEDIA_PROJECTION) {
             if (!mLocalStartPending) return
             if (resultCode != RESULT_OK) {
@@ -787,7 +741,7 @@ class MainActivity : ComponentActivity() {
                     if (TclBypass.isTclDevice()) {
                         TclBypass.showTclHelpDialog(this) { requestScreenCapture() }
                     } else {
-                        PermissionHelper.showFullPermissionDialog(this) { requestScreenCapture() }
+                        TclBypass.showFullPermissionDialog(this) { requestScreenCapture() }
                     }
                 } else {
                     Toast.makeText(
@@ -895,40 +849,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun checkForUpdates() {
-        val appUpdateInfoTask = appUpdateManager.appUpdateInfo
-        appUpdateInfoTask.addOnSuccessListener { appUpdateInfo ->
-            // Задача Play Core переживает активити: ответ на медленной сети приходит уже
-            // после пересоздания, и запуск IntentSender на мёртвом экземпляре теряет результат
-            if (isFinishing || isDestroyed) return@addOnSuccessListener
-            if (appUpdateInfo.updateAvailability() == UpdateAvailability.UPDATE_AVAILABLE
-                // Здесь применяется немедленное обновление; для гибкого нужно передать
-                // AppUpdateType.FLEXIBLE.
-                && appUpdateInfo.isUpdateTypeAllowed(AppUpdateType.IMMEDIATE)
-            ) {
-                // Запрашиваем обновление
-                try {
-                    AnalyticsHelper.logAppUpdateRequested(this, "immediate")
-                    appUpdateManager.startUpdateFlowForResult(
-                        appUpdateInfo,
-                        AppUpdateType.IMMEDIATE,
-                        this,
-                        REQUEST_UPDATE_CODE
-                    )
-                } catch (e: Exception) {
-                    Log.e(TAG, "Failed to start update flow", e)
-                }
-            }
-        }
-    }
-
     private fun isServiceRunning(): Boolean = ScreenGrabberService.sInstanceRunning
 
     companion object {
         const val REQUEST_MEDIA_PROJECTION = 1
         private const val REQUEST_STARTUP_PERMISSIONS = 2
         private const val REQUEST_OVERLAY_PERMISSION = 3
-        private const val REQUEST_UPDATE_CODE = 4
         private const val REQUEST_CAMERA_PERMISSION = 5
         private const val TAG = "MainActivity"
         private const val PREF_NOTIF_PERMISSION_ASKED = "notif_permission_asked"

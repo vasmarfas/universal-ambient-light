@@ -5,6 +5,12 @@ import com.vasmarfas.UniversalAmbientLight.common.util.ZoneColorExtractor
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -60,8 +66,25 @@ class HomeAssistantClient(
 
     private var mFailures = 0
 
+    // Несколько зон обновляются параллельно, чтобы 2-4 лампы на разных краях экрана
+    // не ждали друг друга по 100-200 мс и не выходили за интервал обновлений.
+    private val mZoneExecutor: ExecutorService? = if (mEntitiesByZone.size > 1) {
+        val nextId = AtomicInteger(1)
+        Executors.newFixedThreadPool(minOf(mEntitiesByZone.size, MAX_PARALLEL_ZONES)) { task ->
+            Thread(task, "ha-zone-${nextId.getAndIncrement()}").apply { isDaemon = true }
+        }
+    } else {
+        null
+    }
+
     init {
-        connect()
+        try {
+            connect()
+        } catch (e: Exception) {
+            // При ошибке подключения пул потоков не должен остаться висеть
+            mZoneExecutor?.shutdownNow()
+            throw e
+        }
     }
 
     @Throws(IOException::class)
@@ -106,6 +129,7 @@ class HomeAssistantClient(
             turnOffAll()
         }
         mConnected = false
+        mZoneExecutor?.shutdownNow()
     }
 
     @Throws(IOException::class)
@@ -119,10 +143,7 @@ class HomeAssistantClient(
             mLightsOff = true
             mPolicy.reset()
         } else if (mConnected && !mPaused) {
-            for (update in mPolicy.hold(mEntitiesByZone.keys)) {
-                val entities = mEntitiesByZone[update.zone] ?: continue
-                sendTurnOn(entities, update.red, update.green, update.blue)
-            }
+            dispatchBatch(mPolicy.hold(mEntitiesByZone.keys))
         }
     }
 
@@ -142,7 +163,7 @@ class HomeAssistantClient(
         val r = (color shr 16) and 0xFF
         val g = (color shr 8) and 0xFF
         val b = color and 0xFF
-        sendTurnOn(mEntitiesByZone.values.flatten(), r, g, b)
+        applySingleResult(sendTurnOn(mEntitiesByZone.values.flatten(), r, g, b))
     }
 
     @Throws(IOException::class)
@@ -162,22 +183,74 @@ class HomeAssistantClient(
         if (!ZoneColorExtractor.extract(data, width, height, mZoneColors)) return
 
         val updates = mPolicy.plan(System.currentTimeMillis(), mZoneColors, mEntitiesByZone.keys)
-        for (update in updates) {
-            val entities = mEntitiesByZone[update.zone] ?: continue
-            if (update.turnOff) {
-                sendTurnOff(entities)
-            } else {
-                sendTurnOn(entities, update.red, update.green, update.blue)
+        dispatchBatch(updates)
+    }
+
+    private fun dispatchBatch(updates: List<HomeAssistantUpdatePolicy.Update>) {
+        val tasks = updates.mapNotNull { update ->
+            val entities = mEntitiesByZone[update.zone]
+            if (entities.isNullOrEmpty()) null else update to entities
+        }
+        if (tasks.isEmpty()) return
+
+        if (tasks.size == 1 || mZoneExecutor == null) {
+            val (update, entities) = tasks[0]
+            applySingleResult(executeUpdate(update, entities))
+            return
+        }
+
+        val futures = try {
+            tasks.map { (update, entities) ->
+                mZoneExecutor.submit(Callable { executeUpdate(update, entities) })
             }
+        } catch (_: RejectedExecutionException) {
+            // Клиент уже закрывается через disconnect()
+            return
+        }
+
+        var anySuccess = false
+        var firstError: String? = null
+        for (future in futures) {
+            val error = try {
+                future.get()
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
+            } catch (e: ExecutionException) {
+                e.cause?.message ?: "I/O error"
+            }
+            if (error == null) {
+                anySuccess = true
+            } else {
+                if (firstError == null) firstError = error
+                Log.w(TAG, "Home Assistant zone call failed: $error")
+            }
+        }
+
+        // Одиночный таймаут одной зоны в пачке не должен обрывать соединение с HA,
+        // а полный отказ всей пачки считается одним сбоем, а не по числу зон
+        if (anySuccess) {
+            mFailures = 0
+        } else if (firstError != null) {
+            registerFailure(firstError)
         }
     }
 
-    private fun turnOffAll() {
-        sendTurnOff(mEntitiesByZone.values.flatten())
+    private fun executeUpdate(
+        update: HomeAssistantUpdatePolicy.Update,
+        entities: List<String>,
+    ): String? = if (update.turnOff) {
+        sendTurnOff(entities)
+    } else {
+        sendTurnOn(entities, update.red, update.green, update.blue)
     }
 
-    private fun sendTurnOn(entities: List<String>, r: Int, g: Int, b: Int) {
-        if (entities.isEmpty()) return
+    private fun turnOffAll() {
+        applySingleResult(sendTurnOff(mEntitiesByZone.values.flatten()))
+    }
+
+    private fun sendTurnOn(entities: List<String>, r: Int, g: Int, b: Int): String? {
+        if (entities.isEmpty()) return null
         mLightsOff = false
         val body = JSONObject()
         body.put("entity_id", JSONArray(entities))
@@ -198,27 +271,31 @@ class HomeAssistantClient(
             body.put("rgb_color", JSONArray(intArrayOf(r, g, b)))
         }
 
-        callService("turn_on", body)
+        return callService("turn_on", body)
     }
 
-    private fun sendTurnOff(entities: List<String>) {
-        if (entities.isEmpty()) return
+    private fun sendTurnOff(entities: List<String>): String? {
+        if (entities.isEmpty()) return null
         val body = JSONObject()
         body.put("entity_id", JSONArray(entities))
         if (mTransitionMs > 0) body.put("transition", mTransitionMs / 1000.0)
-        callService("turn_off", body)
+        return callService("turn_off", body)
     }
 
-    private fun callService(service: String, body: JSONObject) {
-        try {
+    private fun callService(service: String, body: JSONObject): String? {
+        return try {
             val code = request("POST", "/api/services/light/$service", body.toString())
-            if (code in 200..299) {
-                mFailures = 0
-            } else {
-                registerFailure("HTTP $code from light.$service")
-            }
+            if (code in 200..299) null else "HTTP $code from light.$service"
         } catch (e: IOException) {
-            registerFailure(e.message ?: "I/O error")
+            e.message ?: "I/O error"
+        }
+    }
+
+    private fun applySingleResult(error: String?) {
+        if (error == null) {
+            mFailures = 0
+        } else {
+            registerFailure(error)
         }
     }
 
@@ -263,6 +340,7 @@ class HomeAssistantClient(
         private const val CONNECT_TIMEOUT_MS = 3000
         private const val READ_TIMEOUT_MS = 5000
         private const val MAX_FAILURES = 3
+        private const val MAX_PARALLEL_ZONES = 4
 
         const val BRIGHTNESS_MODE_SCREEN = "screen"
         const val BRIGHTNESS_MODE_KEEP = "keep"

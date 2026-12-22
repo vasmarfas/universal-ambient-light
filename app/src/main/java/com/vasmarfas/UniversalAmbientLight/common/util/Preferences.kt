@@ -6,6 +6,9 @@ import android.content.res.Resources
 import android.util.Log
 import androidx.annotation.StringRes
 import androidx.core.content.edit
+import com.vasmarfas.UniversalAmbientLight.BuildConfig
+import com.vasmarfas.UniversalAmbientLight.R
+import com.vasmarfas.UniversalAmbientLight.common.AlternativeCapture
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -31,12 +34,16 @@ class Preferences(
     fun contains(@StringRes keyResourceId: Int): Boolean = preferences.contains(key(keyResourceId))
 
     fun getString(@StringRes keyResourceId: Int, default: String? = null): String? {
-        return try {
+        val value = try {
             preferences.getString(key(keyResourceId), default)
         } catch (_: ClassCastException) {
             // По этому ключу лежит значение другого типа (наследие старой установки).
             default
         }
+        if (BuildConfig.FLAVOR == "playstore" && keyResourceId == R.string.pref_key_capture_method) {
+            return value?.takeIf(AlternativeCapture::available) ?: "media_projection"
+        }
+        return value
     }
 
     fun putString(@StringRes keyResourceId: Int, value: String) {
@@ -128,7 +135,7 @@ class Preferences(
     private fun key(keyResourceId: Int): String {
         val ids = mKeyIds
         for (i in ids.indices) {
-            if (ids[i] == keyResourceId) return mKeyStrings[i]!!
+            if (ids[i] == keyResourceId) return checkNotNull(mKeyStrings[i])
         }
         val key = keyPrefix + resources.getString(keyResourceId)
         mKeyIds = IntArray(ids.size + 1).also {

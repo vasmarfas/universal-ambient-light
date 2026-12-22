@@ -110,12 +110,13 @@ fun CameraSetupScreen(onBackClick: () -> Unit) {
 
     // Камера и режим сохраняются сразу при выборе, как в настройках: превью тут же
     // переключается, а идущий захват сервис перезапускает сам
-    val cameras = remember { CameraCatalog.list(context) }
+    var cameras by remember { mutableStateOf(CameraCatalog.list(context)) }
     var cameraId by remember { mutableStateOf(CameraCatalog.preferredId(prefs)) }
     var fullFrame by remember { mutableStateOf(prefs.getBoolean(R.string.pref_key_camera_full_frame)) }
     var showCameraMenu by remember { mutableStateOf(false) }
     var boundCamera by remember { mutableStateOf<CameraChoice.Entry?>(null) }
     var boundSize by remember { mutableStateOf<Size?>(null) }
+    var bindError by remember { mutableStateOf<String?>(null) }
 
     // Состояние разрешения на камеру, меняется по ходу работы
     var hasCameraPermission by remember {
@@ -223,7 +224,10 @@ fun CameraSetupScreen(onBackClick: () -> Unit) {
                 },
                 actions = {
                     Box {
-                        IconButton(onClick = { showCameraMenu = true }) {
+                        IconButton(onClick = {
+                            cameras = CameraCatalog.list(context)
+                            showCameraMenu = true
+                        }) {
                             Icon(
                                 Icons.Default.Cameraswitch,
                                 contentDescription = stringResource(R.string.camera_choose)
@@ -241,6 +245,7 @@ fun CameraSetupScreen(onBackClick: () -> Unit) {
                                     },
                                     onClick = {
                                         cameraId = option.id
+                                        bindError = null
                                         prefs.putString(R.string.pref_key_camera_id, option.id)
                                         showCameraMenu = false
                                     }
@@ -252,6 +257,7 @@ fun CameraSetupScreen(onBackClick: () -> Unit) {
                                 leadingIcon = { Checkbox(checked = fullFrame, onCheckedChange = null) },
                                 onClick = {
                                     fullFrame = !fullFrame
+                                    bindError = null
                                     prefs.putBoolean(R.string.pref_key_camera_full_frame, fullFrame)
                                     showCameraMenu = false
                                 }
@@ -349,6 +355,12 @@ fun CameraSetupScreen(onBackClick: () -> Unit) {
                     onBound = { camera, size ->
                         boundCamera = cameras.firstOrNull { it.id == camera.id } ?: camera
                         boundSize = size
+                        bindError = null
+                    },
+                    onBindError = { error ->
+                        boundCamera = null
+                        boundSize = null
+                        bindError = error
                     }
                 )
 
@@ -418,30 +430,39 @@ fun CameraSetupScreen(onBackClick: () -> Unit) {
                         .padding(horizontal = 20.dp, vertical = 12.dp)
                 ) {
                     Column {
-                        boundCamera?.let { camera ->
-                            val label = cameraLabel(context, camera)
-                            val size = boundSize
+                        val error = bindError
+                        if (error != null) {
                             Text(
-                                text = if (size != null) {
-                                    stringResource(R.string.camera_bound_info, label, size.width, size.height)
-                                } else {
-                                    label
-                                },
-                                color = Color.White.copy(alpha = 0.7f),
-                                fontSize = 12.sp
+                                text = stringResource(R.string.camera_bind_error, error),
+                                color = Color(0xFFFF8A80),
+                                fontSize = 14.sp
+                            )
+                        } else {
+                            boundCamera?.let { camera ->
+                                val label = cameraLabel(context, camera)
+                                val size = boundSize
+                                Text(
+                                    text = if (size != null) {
+                                        stringResource(R.string.camera_bound_info, label, size.width, size.height)
+                                    } else {
+                                        label
+                                    },
+                                    color = Color.White.copy(alpha = 0.7f),
+                                    fontSize = 12.sp
+                                )
+                            }
+                            Text(
+                                text = stringResource(
+                                    when {
+                                        fullFrame -> R.string.camera_full_frame_instruction
+                                        boundCamera?.isExternal == true -> R.string.camera_external_hint
+                                        else -> R.string.camera_setup_instruction
+                                    }
+                                ),
+                                color = Color.White,
+                                fontSize = 14.sp
                             )
                         }
-                        Text(
-                            text = stringResource(
-                                when {
-                                    fullFrame -> R.string.camera_full_frame_instruction
-                                    boundCamera?.isExternal == true -> R.string.camera_external_hint
-                                    else -> R.string.camera_setup_instruction
-                                }
-                            ),
-                            color = Color.White,
-                            fontSize = 14.sp
-                        )
                     }
                 }
             }
@@ -545,6 +566,7 @@ fun CameraPreviewView(
     cameraId: String = CameraChoice.AUTO,
     wholeFrame: Boolean = false,
     onBound: ((CameraChoice.Entry, Size?) -> Unit)? = null,
+    onBindError: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
 
@@ -656,6 +678,7 @@ fun CameraPreviewView(
                 onBound?.invoke(bound, preview.resolutionInfo?.resolution)
             } catch (e: Exception) {
                 Log.e(TAG, "Camera bind failed", e)
+                onBindError?.invoke(e.message ?: e.javaClass.simpleName)
             }
         }, ContextCompat.getMainExecutor(context))
 

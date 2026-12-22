@@ -3,6 +3,8 @@ package com.vasmarfas.UniversalAmbientLight.common.util
 import android.app.ActivityManager
 import android.app.AppOpsManager
 import android.content.Context
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
@@ -220,6 +222,7 @@ object DebugInfoHelper {
     private fun appendCameras(sb: StringBuilder, context: Context) {
         sb.append("=== CAMERAS ===\n")
         val cameras = CameraCatalog.list(context)
+        val manager = context.getSystemService(CameraManager::class.java)
         if (cameras.isEmpty()) sb.append("None\n")
         for (camera in cameras) {
             val facing = when (camera.facing) {
@@ -228,9 +231,34 @@ object DebugInfoHelper {
                 CameraMetadata.LENS_FACING_EXTERNAL -> "external"
                 else -> camera.facing.toString()
             }
-            sb.append("id=${camera.id} facing=$facing fov=${camera.fovDegrees ?: "n/a"}\n")
+            val level = hardwareLevelLabel(manager, camera.id)
+            sb.append(
+                "id=${camera.id} facing=$facing level=$level fov=${camera.fovDegrees ?: "n/a"}\n"
+            )
         }
         sb.append("\n")
+    }
+
+    private fun hardwareLevelLabel(manager: CameraManager?, id: String): String {
+        val level = try {
+            manager?.getCameraCharacteristics(id)
+                ?.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)
+        } catch (_: Exception) {
+            // Диагностический отчёт не должен падать из-за сбоя CameraManager
+            null
+        } ?: return "n/a"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+            level == CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_EXTERNAL
+        ) {
+            return "external"
+        }
+        return when (level) {
+            CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY -> "legacy"
+            CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED -> "limited"
+            CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_FULL -> "full"
+            CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_3 -> "level_3"
+            else -> level.toString()
+        }
     }
 
     // ── Видеокодеки и аппаратное кодирование ────────────────────────────────

@@ -1,3 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <resources>
+  <string name="hyperion_network_notice">Hyperion stuurt scherm- of camerabeelden onversleuteld naar de ingestelde server. Gebruik een vertrouwd netwerk.</string>
+  <string name="pref_title_battery_settings">Batterijoptimalisatie</string>
+  <string name="pref_summary_battery_settings">Achtergrondactiviteit beheren in de Android-instellingen</string>
 </resources>

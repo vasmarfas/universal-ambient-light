@@ -48,6 +48,7 @@ import com.vasmarfas.UniversalAmbientLight.common.util.LocalNetworkAccess
 import com.vasmarfas.UniversalAmbientLight.common.util.Preferences
 import com.vasmarfas.UniversalAmbientLight.common.util.TclBypass
 import java.util.Objects
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
@@ -303,8 +304,12 @@ class ScreenGrabberService : Service() {
         override fun onReceiveStatus(isCapturing: Boolean) {}
     }
 
+    @Volatile
+    private var mEventsEnabled = false
+    private var mReceiverRegistered = false
     private val mEventReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (!mEventsEnabled) return
             when (Objects.requireNonNull(intent.action)) {
                 Intent.ACTION_SCREEN_ON -> {
                     if (DEBUG) Log.v(TAG, "ACTION_SCREEN_ON intent received")
@@ -403,7 +408,8 @@ class ScreenGrabberService : Service() {
             TclBypass.tryShellBypass(this)
         }
 
-        AutoStart.scheduleWatchdog(this)
+        val app = applicationContext
+        AutoStart.worker.execute { AutoStart.scheduleWatchdog(app) }
 
         super.onCreate()
     }
@@ -702,7 +708,7 @@ class ScreenGrabberService : Service() {
                     val foregroundType = if (useMediaProjection)
                         ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
                     else
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
 
                     if (!tryStartForegroundCompat(foregroundType)) return stopWithoutForeground()
 
@@ -893,10 +899,14 @@ class ScreenGrabberService : Service() {
     override fun onDestroy() {
         if (DEBUG) Log.v(TAG, "Ending service")
 
-        try {
-            unregisterReceiver(mEventReceiver)
-        } catch (e: Exception) {
-            if (DEBUG) Log.v(TAG, "Wake receiver not registered")
+        if (mEventsEnabled) {
+            mEventsEnabled = false
+            mSystemEvents.execute {
+                if (mReceiverRegistered) {
+                    applicationContext.unregisterReceiver(mEventReceiver)
+                    mReceiverRegistered = false
+                }
+            }
         }
 
         unregisterColorPrefsListener()
@@ -919,6 +929,8 @@ class ScreenGrabberService : Service() {
     }
 
     private fun registerEventReceiver() {
+        if (mEventsEnabled) return
+        mEventsEnabled = true
         val intentFilter = IntentFilter()
         intentFilter.addAction(Intent.ACTION_SCREEN_ON)
         intentFilter.addAction(Intent.ACTION_SCREEN_OFF)
@@ -926,10 +938,20 @@ class ScreenGrabberService : Service() {
         intentFilter.addAction(Intent.ACTION_REBOOT)
         intentFilter.addAction(Intent.ACTION_SHUTDOWN)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(mEventReceiver, intentFilter, RECEIVER_NOT_EXPORTED)
-        } else {
-            registerReceiver(mEventReceiver, intentFilter)
+        // Одна очередь сохраняет порядок регистрации и снятия при быстром перезапуске.
+        mSystemEvents.execute {
+            if (!mEventsEnabled) return@execute
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    applicationContext.registerReceiver(mEventReceiver, intentFilter, RECEIVER_NOT_EXPORTED)
+                } else {
+                    applicationContext.registerReceiver(mEventReceiver, intentFilter)
+                }
+                mReceiverRegistered = true
+            } catch (e: SecurityException) {
+                Log.w(TAG, "Cannot register screen receiver", e)
+                mEventsEnabled = false
+            }
         }
     }
 
@@ -938,19 +960,17 @@ class ScreenGrabberService : Service() {
         ACTION_START_CAMERA -> ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
         ACTION_START_EFFECT -> effectForegroundType()
         ACTION_START -> {
-            // Тип mediaProjection без выданного согласия роняет startForeground на 14+
-            // (исключение глотается, но сервис остаётся не-foreground до повторной
-            // попытки) — для методов без проекции сразу берём mediaPlayback
+            // Android 14+ отклоняет тип mediaProjection до получения согласия.
             val method = Preferences(this)
                 .getString(R.string.pref_key_capture_method, "media_projection")
             if (method == "media_projection") {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
             } else {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
             }
         }
 
-        else -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        else -> ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
     }
 
     /** Идемпотентный startForeground — вызывать можно сколько угодно раз. */
@@ -1140,7 +1160,7 @@ class ScreenGrabberService : Service() {
         return if (effect.usesMicrophone && hasMicrophonePermission()) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         } else {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         }
     }
 
@@ -1154,11 +1174,7 @@ class ScreenGrabberService : Service() {
                 Preferences(this).getBoolean(R.string.pref_key_effect_standby)
 
     private fun notifyTclBlocked() {
-        val intent = Intent(BROADCAST_FILTER)
-        intent.putExtra(BROADCAST_TAG, false)
-        intent.putExtra(BROADCAST_TCL_BLOCKED, true)
-        intent.putExtra(BROADCAST_ERROR, "Foreground service blocked by device manufacturer")
-        sendStatusBroadcast(intent)
+        publishStatus(Status(error = "Foreground service blocked by device manufacturer", tclBlocked = true))
     }
 
     /**
@@ -1346,164 +1362,22 @@ class ScreenGrabberService : Service() {
         val prefs = Preferences(this)
         val options = buildAppOptions(prefs)
 
-        if (method == "accessibility") {
-            val accessibilityService = AccessibilityCaptureService.getInstance()
-            if (accessibilityService != null) {
-                if (DEBUG) Log.v(TAG, "Creating Accessibility encoder")
-                val encoder = AccessibilityEncoder(
-                    accessibilityService,
-                    newGate(),
-                    metrics.widthPixels,
-                    metrics.heightPixels,
-                    options
-                )
-                mActiveBackend = encoder
-                encoder.sendStatus()
-            } else {
-                Log.e(TAG, "Accessibility Service not connected!")
-                mStartError = "Accessibility Service not enabled"
+        val encoder = AlternativeCapture.create(
+            applicationContext, method, newGate(), metrics.widthPixels, metrics.heightPixels, options
+        ) { error ->
+            mHandler?.post {
+                mStartError = error
                 haltStartup()
             }
-            return
         }
-
-        if (method == "adb_local") {
-            val adbPort = prefs.getString(R.string.pref_key_adb_port, "5555")?.toIntOrNull() ?: 5555
-            if (DEBUG) Log.v(TAG, "Creating ADB encoder on port $adbPort")
-            val encoder = AdbEncoder(
-                this.applicationContext,
-                newGate(),
-                metrics.widthPixels,
-                metrics.heightPixels,
-                options,
-                adbPort
+        if (encoder == null) {
+            mStartError = getString(
+                if (method == "accessibility") R.string.accessibility_enable_prompt
+                else R.string.error_media_projection_denied
             )
-            mActiveBackend = encoder
-            encoder.sendStatus()
+            haltStartup()
             return
         }
-
-        if (method == "adb_stream") {
-            val adbPort = prefs.getString(R.string.pref_key_adb_port, "5555")?.toIntOrNull() ?: 5555
-            if (DEBUG) Log.v(TAG, "Creating screenrecord (H.264 stream) encoder on port $adbPort")
-            val encoder = ScreenrecordEncoder(
-                this.applicationContext,
-                newGate(),
-                metrics.widthPixels,
-                metrics.heightPixels,
-                options,
-                adbPort,
-                onFatalError = { errorMsg ->
-                    // Колбэк приходит из потока энкодера — состояние сервиса и
-                    // startForeground трогаем только с главного
-                    mHandler?.post {
-                        mStartError = errorMsg
-                        haltStartup()
-                    }
-                }
-            )
-            mActiveBackend = encoder
-            encoder.sendStatus()
-            return
-        }
-
-        if (method == "scrcpy") {
-            val adbPort = prefs.getString(R.string.pref_key_adb_port, "5555")?.toIntOrNull() ?: 5555
-            if (DEBUG) Log.v(TAG, "Creating scrcpy encoder on port $adbPort")
-            val encoder = ScrcpyEncoder(
-                this.applicationContext,
-                newGate(),
-                metrics.widthPixels,
-                metrics.heightPixels,
-                options,
-                adbPort,
-                onFatalError = { errorMsg ->
-                    // Колбэк приходит из потока энкодера — состояние сервиса и
-                    // startForeground трогаем только с главного
-                    mHandler?.post {
-                        mStartError = errorMsg
-                        haltStartup()
-                    }
-                }
-            )
-            mActiveBackend = encoder
-            encoder.sendStatus()
-            return
-        }
-
-        // Full flavor only: the Google Play build has no MI_CAP server binary.
-        if (BuildConfig.HAS_MICAP_CAPTURE && method == "mtk_micap_capture") {
-            val encoder = MtkMicapCaptureEncoder(
-                applicationContext,
-                newGate(),
-                metrics.widthPixels,
-                metrics.heightPixels,
-                options,
-                onFatalError = { errorMsg ->
-                    mHandler?.post {
-                        mStartError = errorMsg
-                        haltStartup()
-                    }
-                }
-            )
-            mActiveBackend = encoder
-            encoder.sendStatus()
-            return
-        }
-
-        if (method == "mstar_vss_capture") {
-            val encoder = MStarVssCaptureEncoder(
-                applicationContext, newGate(), options,
-                mOnFatalError = { errorMsg ->
-                    mHandler?.post {
-                        mStartError = errorMsg
-                        haltStartup()
-                    }
-                }
-            )
-            mActiveBackend = encoder
-            encoder.sendStatus()
-            return
-        }
-
-        if (method == "mtk_thal_capture") {
-            if (DEBUG) Log.v(TAG, "Creating MTK THAL Capture encoder")
-            val encoder = MtkThalCaptureEncoder(
-                this.applicationContext,
-                newGate(),
-                metrics.widthPixels,
-                metrics.heightPixels,
-                options,
-                onFatalError = { errorMsg ->
-                    // Колбэк приходит из потока энкодера — состояние сервиса и
-                    // startForeground трогаем только с главного
-                    mHandler?.post {
-                        mStartError = errorMsg
-                        haltStartup()
-                    }
-                }
-            )
-            mActiveBackend = encoder
-            encoder.sendStatus()
-            return
-        }
-
-        val useRoot = method == "screencap_root"
-        if (DEBUG) Log.v(TAG, "Creating screencap encoder (root=$useRoot)")
-        val encoder = ScreencapEncoder(
-            this.applicationContext,
-            newGate(),
-            metrics.widthPixels,
-            metrics.heightPixels,
-            options,
-            useRoot,
-            onFatalError = { errorMsg ->
-                mHandler?.post {
-                    mStartError = errorMsg
-                    haltStartup()
-                }
-            }
-        )
         mActiveBackend = encoder
         encoder.sendStatus()
     }
@@ -1524,13 +1398,16 @@ class ScreenGrabberService : Service() {
 
     @TargetApi(Build.VERSION_CODES.LOLLIPOP)
     private fun restartEncoderFromSavedProjection() {
-        // В режиме screencap восстанавливать нечего — просто возобновляем цикл захвата
-        val screencap = mActiveBackend as? ScreencapEncoder
-        if (screencap != null) {
-            screencap.resumeRecording()
+        val backend = mActiveBackend
+        if (backend != null && backend !is ScreenEncoder) {
+            backend.resumeRecording()
             return
         }
         val resultCode = mProjectionResultCode ?: return
+        if (BuildConfig.FLAVOR == "playstore" || Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            requestFreshProjection()
+            return
+        }
         val projectionIntent = buildProjectionDataIntent() ?: return
         val projectionManager = mMediaProjectionManager ?: return
         val thread = mHyperionThread ?: return
@@ -1572,24 +1449,22 @@ class ScreenGrabberService : Service() {
             mActiveBackend = encoder
             encoder.sendStatus()
         } catch (e: Exception) {
-            // Токен MediaProjection мог истечь или быть отозван системой; на Android 14+
-            // повторное использование согласия запрещено и бросает SecurityException (часть
-            // прошивок — IllegalStateException). Падать из приёмника широковещаний нельзя —
-            // сообщаем об ошибке и останавливаемся, иначе сервис навсегда завис бы в
-            // foreground без захвата.
-            Log.e(TAG, "Failed to restart encoder from saved projection: ${e.message}", e)
-            mStartError = resources.getString(R.string.error_media_projection_denied)
-            mProjectionResultCode = null
-            mProjectionDataExtras = null
-            releaseResource()
-            notifyActivity()
-            stopSelf()
-            // Старое согласие не годится — просим новое тем же путём, что и при включении ТВ:
-            // с выданным через ADB PROJECT_MEDIA диалог подтверждается сам
-            if (AutoStart.shouldResume(this)) {
-                val app = applicationContext
-                mHandler?.postDelayed({ AutoStart.resume(app) }, SESSION_RESTART_DELAY_MS)
-            }
+            // Прошивка может отозвать согласие и на старых версиях Android.
+            Log.e(TAG, "Failed to restart encoder from saved projection", e)
+            requestFreshProjection()
+        }
+    }
+
+    private fun requestFreshProjection() {
+        mProjectionResultCode = null
+        mProjectionDataExtras = null
+        mStartError = getString(R.string.error_media_projection_denied)
+        releaseResource()
+        notifyActivity()
+        stopSelf()
+        if (AutoStart.shouldResume(this)) {
+            val app = applicationContext
+            mHandler?.postDelayed({ AutoStart.resume(app) }, SESSION_RESTART_DELAY_MS)
         }
     }
 
@@ -1642,29 +1517,15 @@ class ScreenGrabberService : Service() {
         // Тест раскладки без захвата не запуск подсветки: главный экран остаётся «Остановлено»
         val starting = mStartError == null && mStartInProgress && !communicating &&
             !mLayoutTestOutputOnly
-        val intent = Intent(BROADCAST_FILTER)
-        intent.putExtra(BROADCAST_TAG, communicating)
-        intent.putExtra(BROADCAST_STARTING, starting)
-        intent.putExtra(BROADCAST_ERROR, mStartError)
-        intent.putExtra(BROADCAST_LAYOUT_TEST_CONNECTED, sLayoutTestConnected)
-        intent.putExtra(BROADCAST_SLEEP_AT, sSleepAt)
-        if (DEBUG) {
-            Log.v(
-                TAG, "Broadcasting status: communicating=" + isCommunicating +
-                        if (mStartError != null) ", error=$mStartError" else ""
+        publishStatus(
+            Status(
+                running = communicating,
+                starting = starting,
+                error = mStartError,
+                layoutTestConnected = sLayoutTestConnected,
+                sleepAt = sSleepAt,
             )
-        }
-        sendStatusBroadcast(intent)
-    }
-
-    /**
-     * Рассылает состояние сервиса своим же компонентам (активити и плитке быстрых настроек).
-     * Пакет проставляется явно, а приёмники регистрируются как RECEIVER_NOT_EXPORTED,
-     * поэтому широковещание не выходит за пределы приложения.
-     */
-    private fun sendStatusBroadcast(intent: Intent) {
-        intent.setPackage(packageName)
-        sendBroadcast(intent)
+        )
     }
 
     private fun buildAppOptions(prefs: Preferences): AppOptions {
@@ -1892,7 +1753,7 @@ class ScreenGrabberService : Service() {
             is EffectEncoder -> return
 
             is ScreenEncoder -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                if (BuildConfig.FLAVOR == "playstore" || Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     // Android 14+ не отдаёт вторую проекцию по тому же согласию — новые
                     // параметры захвата вступят в силу при следующем запуске
                     Log.i(TAG, "MediaProjection cannot be reused on this Android, keeping the encoder")
@@ -1941,17 +1802,45 @@ class ScreenGrabberService : Service() {
         fun onReceiveStatus(isCapturing: Boolean)
     }
 
+    internal data class Status(
+        val running: Boolean = false,
+        val starting: Boolean = false,
+        val error: String? = null,
+        val layoutTestConnected: Boolean = false,
+        val tclBlocked: Boolean = false,
+        val sleepAt: Long = 0L,
+    )
+
+    internal fun interface StatusListener {
+        fun onStatus(status: Status)
+    }
+
     companion object {
-        const val BROADCAST_ERROR = "SERVICE_ERROR"
-        const val BROADCAST_LAYOUT_TEST_CONNECTED = "LAYOUT_TEST_CONNECTED"
         @Volatile
         var sLayoutTestConnected = false
             private set
-        const val BROADCAST_TAG = "SERVICE_STATUS"
-        const val BROADCAST_STARTING = "SERVICE_STARTING"
-        const val BROADCAST_FILTER = "SERVICE_FILTER"
-        const val BROADCAST_TCL_BLOCKED = "TCL_BLOCKED"
-        const val BROADCAST_SLEEP_AT = "SLEEP_AT"
+
+        private val mSystemEvents = Executors.newSingleThreadExecutor { Thread(it, "screen-events") }
+        private val mStatusListeners = CopyOnWriteArraySet<StatusListener>()
+        private val mStatusHandler by lazy { Handler(Looper.getMainLooper()) }
+
+        internal fun addStatusListener(listener: StatusListener) {
+            mStatusListeners.add(listener)
+        }
+
+        internal fun removeStatusListener(listener: StatusListener) {
+            mStatusListeners.remove(listener)
+        }
+
+        private fun publishStatus(status: Status) {
+            val listeners = mStatusListeners.iterator()
+            mStatusHandler.post {
+                for (listener in listeners) {
+                    if (listener in mStatusListeners) listener.onStatus(status)
+                }
+            }
+        }
+
         private const val DEBUG = false
         private const val TAG = "ScreenGrabberService"
 
@@ -2173,13 +2062,8 @@ class ScreenGrabberService : Service() {
          * сказать об этом экранам и телефону-пульту, кроме нас, некому.
          */
         @JvmStatic
-        fun notifyNotStarted(context: Context, error: String) {
-            val intent = Intent(BROADCAST_FILTER)
-            intent.putExtra(BROADCAST_TAG, false)
-            intent.putExtra(BROADCAST_STARTING, false)
-            intent.putExtra(BROADCAST_ERROR, error)
-            intent.setPackage(context.packageName)
-            context.sendBroadcast(intent)
+        fun notifyNotStarted(error: String) {
+            publishStatus(Status(error = error))
         }
 
         /** Когда сработает таймер сна, мс по часам устройства; 0 - таймера нет. */

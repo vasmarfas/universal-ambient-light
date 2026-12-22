@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_title">App bijwerken</string>
+    <string name="update_offer">Versie %1$s is beschikbaar op GitHub. Downloaden en installeren? Android kan toestemming vragen voor installatie vanuit deze app.</string>
+    <string name="update_permission">Sta installatie vanuit deze app toe in de Android-instellingen om door te gaan.</string>
+    <string name="update_progress">%1$d%% gedownload</string>
+    <string name="update_installing">Update wordt geïnstalleerd</string>
+    <string name="update_failed">Bijwerken mislukt. Controleer de verbinding, opslagruimte en installatierechten. De versie moet met dezelfde sleutel zijn ondertekend.</string>
+    <string name="update_download">Downloaden en installeren</string>
+</resources>

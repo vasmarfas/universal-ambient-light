@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="play_update_ready">Actualización descargada. ¿Reiniciar la aplicación para instalarla?</string>
+</resources>

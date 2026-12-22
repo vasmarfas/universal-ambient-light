@@ -132,33 +132,10 @@
   <string name="camera_full_frame_instruction">На ленту идёт весь кадр, углы не используются</string>
   <string name="camera_external_hint">Это внешняя камера. Если это HDMI-граббер, включите Весь кадр в меню камеры.</string>
   <string name="camera_choose">Выбрать камеру</string>
+  <string name="camera_bind_error">Не удалось открыть камеру: %1$s</string>
   <!-- Capturing settings -->
   <!-- Capture Method -->
   <string name="pref_title_capture_method">Метод захвата</string>
-  <string-array name="pref_list_capture_method">
-    <item>MediaProjection (Стандартный)</item>
-    <item>Scrcpy (ADB, ~30мс) ★★★★★</item>
-    <item>ADB Stream (H.264, ~50мс)</item>
-    <item>Screencap (Shell / ADB)</item>
-    <item>Screencap (Root)</item>
-    <item>ADB (Скриншот, ~200мс)</item>
-    <item>Accessibility (Android 11+)</item>
-    <item>MTK аппаратный захват (Root)</item>
-    <item>MStar MI_CAP аппаратный захват (Root)</item>
-    <item>MStar VSS аппаратный захват (Root)</item>
-  </string-array>
-  <string-array name="pref_list_capture_method_values">
-    <item>media_projection</item>
-    <item>scrcpy</item>
-    <item>adb_stream</item>
-    <item>screencap_shell</item>
-    <item>screencap_root</item>
-    <item>adb_local</item>
-    <item>accessibility</item>
-    <item>mtk_thal_capture</item>
-    <item>mtk_micap_capture</item>
-    <item>mstar_vss_capture</item>
-  </string-array>
 
   <string name="pref_title_adb_port">ADB Порт</string>
   <string name="pref_btn_adb_pair">Проверить подключение ADB</string>
@@ -518,9 +495,8 @@
   <string name="rating_dialog_report_issue">Сообщить о проблеме</string>
   <string name="rating_dialog_cancel">Отмена</string>
   <string name="github_issues_url">https://github.com/vasmarfas/universal-ambient-light/issues</string>
-  <string name="accessibility_service_description">Позволяет Universal Ambient Light снимать экран для подсветки и нажимать кнопки ТВ по командам сопряжённого телефона.</string>
   <string name="accessibility_disclosure_title">Требуется разрешение специальных возможностей</string>
-  <string name="accessibility_disclosure_message">Это приложение использует API специальных возможностей (AccessibilityService API) для захвата содержимого экрана. Это необходимо для анализа цветов на экране и синхронизации фоновой подсветки (Ambilight) в реальном времени.\n\nДанные экрана обрабатываются локально на вашем устройстве, никуда не сохраняются и не передаются третьим лицам.\n\nЕсли вы не согласны, вы не сможете использовать этот режим захвата.</string>
+  <string name="accessibility_disclosure_message">Это приложение использует API специальных возможностей (AccessibilityService API) для захвата содержимого экрана. Это необходимо для анализа цветов на экране и синхронизации фоновой подсветки (Ambilight) в реальном времени.\n\nHyperion передаёт кадры с экрана или камеры на указанный сервер без шифрования. Используйте доверенную сеть.\n\nЕсли вы не согласны, вы не сможете использовать этот режим захвата.</string>
   <string name="accessibility_disclosure_button_deny">Отказать</string>
   <string name="accessibility_disclosure_button_accept">Принять и продолжить</string>
 
@@ -538,9 +514,6 @@
   <string name="adb_grant_title">Разрешения для автозапуска</string>
   <string name="adb_grant_description">Через ADB один раз разрешает запись экрана без диалога подтверждения, окна поверх других приложений и работу в фоне без ограничений. Без них Android 10+ не может сам вернуть подсветку после сна или перезагрузки ТВ. Заодно выдаётся доступ к статистике использования: с ним подсветка знает, какое приложение на экране, и берёт задержку этого приложения.</string>
   <string name="adb_grant_btn">Выдать через ADB</string>
-  <string name="adb_grant_success">Готово: запись экрана без подтверждения, окна поверх других приложений и работа в фоне разрешены.</string>
-  <string name="adb_grant_partial">Не применилось: %1$s. Прошивка может этого не поддерживать.</string>
-  <string name="adb_grant_failed">Не удалось выдать разрешения: %1$s</string>
   <string name="adb_pair_port_not_found">Порт сопряжения не найден. Откройте «Подключение с помощью кода» и не закрывайте этот экран.</string>
   <string name="pref_group_remote">Удалённое управление</string>
   <string name="remote_host_title">Управление с телефона</string>
@@ -911,6 +884,7 @@
     <string name="remote_layout_test_timeout">Время ожидания USB-разрешения на телевизоре истекло</string>
     <string name="remote_layout_test_denied">Нет разрешения на USB или не удалось запустить проверку на телевизоре</string>
     <string name="led_layout_direct_test">Адресная проверка светодиодов</string>
-    <string name="error_mstar_capture_stopped">Аппаратный захват MStar остановлен: %1$s</string>
-    <string name="error_micap_root_required">Аппаратному захвату MI_CAP нужен root. Выдайте приложению su или запустите ADB на телевизоре от имени root (adb tcpip 5555 при adbd с root). Подробности: %1$s</string>
+  <string name="hyperion_network_notice">Hyperion передаёт кадры с экрана или камеры на указанный сервер без шифрования. Используйте доверенную сеть.</string>
+  <string name="pref_title_battery_settings">Энергосбережение</string>
+  <string name="pref_summary_battery_settings">Открыть настройки Android для управления работой в фоне</string>
 </resources>

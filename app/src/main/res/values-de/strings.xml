@@ -1,3 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <resources>
+  <string name="hyperion_network_notice">Hyperion sendet Bildschirm- oder Kamerabilder unverschlüsselt an den eingestellten Server. Verwende ein vertrauenswürdiges Netzwerk.</string>
+  <string name="pref_title_battery_settings">Akkuoptimierung</string>
+  <string name="pref_summary_battery_settings">Hintergrundaktivität in den Android-Einstellungen verwalten</string>
 </resources>

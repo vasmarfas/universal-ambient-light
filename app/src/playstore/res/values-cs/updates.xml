@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="play_update_ready">Aktualizace je stažena. Restartovat aplikaci a nainstalovat aktualizaci?</string>
+</resources>

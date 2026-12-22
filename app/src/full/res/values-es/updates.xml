@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_title">Actualización de la aplicación</string>
+    <string name="update_offer">La versión %1$s está disponible en GitHub. ¿Descargar e instalar? Android puede pedir permiso para instalar desde esta aplicación.</string>
+    <string name="update_permission">Permite la instalación desde esta aplicación en los ajustes de Android para continuar.</string>
+    <string name="update_progress">Descargado el %1$d%%</string>
+    <string name="update_installing">Instalando la actualización</string>
+    <string name="update_failed">No se pudo actualizar. Comprueba la conexión, el espacio libre y el permiso de instalación. La versión debe estar firmada con la misma clave.</string>
+    <string name="update_download">Descargar e instalar</string>
+</resources>

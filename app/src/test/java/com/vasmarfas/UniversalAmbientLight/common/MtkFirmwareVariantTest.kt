@@ -5,7 +5,7 @@ import org.junit.Test
 
 class MtkFirmwareVariantTest {
 
-    private fun parse(output: String) = MtkThalCaptureEncoder.parseFirmwareVariant(output)
+    private fun parse(output: String) = MtkFirmwareVariant.parse(output)
 
     @Test
     fun `only libthal_display means the aidl variant`() {

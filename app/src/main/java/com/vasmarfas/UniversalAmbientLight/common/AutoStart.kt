@@ -10,6 +10,8 @@ import android.util.Log
 import com.vasmarfas.UniversalAmbientLight.R
 import com.vasmarfas.UniversalAmbientLight.common.util.DeviceProfile
 import com.vasmarfas.UniversalAmbientLight.common.util.Preferences
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 
 /**
  * Автозапуск подсветки: после загрузки, обновления приложения и пробуждения телевизора.
@@ -24,6 +26,7 @@ import com.vasmarfas.UniversalAmbientLight.common.util.Preferences
  */
 object AutoStart {
     private const val TAG = "AutoStart"
+    internal val worker: Executor = Executors.newSingleThreadExecutor { Thread(it, "auto-start") }
 
     const val ACTION_WATCHDOG = "com.vasmarfas.UniversalAmbientLight.action.WATCHDOG"
 

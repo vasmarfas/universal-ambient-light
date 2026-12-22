@@ -7,12 +7,11 @@ import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.os.PowerManager
 import android.util.Log
+import com.vasmarfas.UniversalAmbientLight.R
 import com.vasmarfas.UniversalAmbientLight.common.network.HyperionThread
-import com.vasmarfas.UniversalAmbientLight.common.util.AdbKeyHelper
-import com.vasmarfas.UniversalAmbientLight.common.util.AdbPortResolver
-import com.vasmarfas.UniversalAmbientLight.common.util.AdbSetup
 import com.vasmarfas.UniversalAmbientLight.common.util.AppOptions
 import com.vasmarfas.UniversalAmbientLight.common.util.ColorProcessor
+import com.vasmarfas.UniversalAmbientLight.common.util.YuvFrameSampler
 import dadb.Dadb
 import java.io.File
 import java.io.InputStream
@@ -23,7 +22,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipInputStream
-import kotlin.math.max
 import kotlin.random.Random
 
 /**
@@ -238,6 +236,8 @@ class ScrcpyEncoder(
         var shellStream: dadb.AdbStream? = null
         var videoStream: dadb.AdbStream? = null
         var decoder: MediaCodec? = null
+        var decoderW = 0
+        var decoderH = 0
         var codecInThread: Thread? = null
         var codecOutThread: Thread? = null
         var cleanExit = false
@@ -257,16 +257,9 @@ class ScrcpyEncoder(
             Log.i(TAG, "scrcpy-server version: ${version ?: "unknown (v1.x assumed)"}")
 
             // ── Подключаемся по ADB ───────────────────────────────────────
-            val kp = AdbKeyHelper.getKeyPair(mContext)
-            // dadb не умеет работать с TLS-портом беспроводной отладки Android 11+, да и
-            // порт этот всё равно меняется. Подбираем обычный порт, пригодный для dadb
-            // (при необходимости переводим adbd в tcpip:5555 через TLS-соединение).
-            val adbPort = AdbPortResolver.resolveForDadb(mContext, mAdbPort)
-            Log.i(TAG, "ADB connecting on port $adbPort (configured $mAdbPort)…")
-            dadb = Dadb.create("127.0.0.1", adbPort, kp)
+            dadb = AlternativeCapture.openScrcpyAdb(mContext, mAdbPort)
             mCurrentDadb = dadb
             Log.i(TAG, "ADB connected")
-            AdbSetup.grantTclAutoStart(mContext, dadb)
 
             // ── Заливаем сервер заново, чтобы не нарваться на битую копию ─
             Log.i(TAG, "Pushing scrcpy-server to device…")
@@ -425,107 +418,129 @@ class ScrcpyEncoder(
             readFully(socketInput, codecMeta)
             lastActivity.set(System.currentTimeMillis())
             val codecId = ByteBuffer.wrap(codecMeta, 0, 4).order(ByteOrder.BIG_ENDIAN).getInt()
+            var streamW = 0
+            var streamH = 0
             if (major >= 4) {
                 Log.i(
                     TAG,
                     "Device: '$deviceName', codecId=$codecId (v4 stream header; size via session meta)"
                 )
             } else {
-                val streamW = ByteBuffer.wrap(codecMeta, 4, 4).order(ByteOrder.BIG_ENDIAN).getInt()
-                val streamH = ByteBuffer.wrap(codecMeta, 8, 4).order(ByteOrder.BIG_ENDIAN).getInt()
+                streamW = ByteBuffer.wrap(codecMeta, 4, 4).order(ByteOrder.BIG_ENDIAN).getInt()
+                streamH = ByteBuffer.wrap(codecMeta, 8, 4).order(ByteOrder.BIG_ENDIAN).getInt()
                 Log.i(TAG, "Device: '$deviceName', codecId=$codecId, stream=${streamW}x${streamH}")
             }
 
-            // ── Настраиваем MediaCodec ───────────────────────────────────
-            val fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, mCapW, mCapH)
-            fmt.setInteger(
-                MediaFormat.KEY_COLOR_FORMAT,
-                MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
-            )
-            decoder = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-            decoder.configure(fmt, null, null, 0)
-            decoder.start()
-            mCapturing = true
-            Log.i(TAG, "MediaCodec started (${mCapW}×${mCapH})")
-            val finalDecoder = decoder
+            // Amlogic OMX.amlogic.avc.decoder.awesome2 (MECOOL KM6, Android 11) при старте с
+            // 480x270 и потоке 480x256 оставляет после перестройки порта старый slice-height=270:
+            // UV-плоскость в getOutputImage() уезжает и даёт зелёную полосу на ~11% кадра.
+            // Поэтому декодер создаётся уже по точному размеру потока из codecMeta / session meta.
+            fun startDecoder(width: Int, height: Int) {
+                if (decoder != null) return
+                val initW = if (width > 0) width else mCapW
+                val initH = if (height > 0) height else YuvFrameSampler.alignToMacroblock(mCapH)
+                val fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, initW, initH)
+                fmt.setInteger(
+                    MediaFormat.KEY_COLOR_FORMAT,
+                    MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
+                )
+                val created = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                created.configure(fmt, null, null, 0)
+                created.start()
+                decoder = created
+                decoderW = initW
+                decoderH = initH
+                mCapturing = true
+                Log.i(TAG, "MediaCodec started (${initW}x${initH})")
 
-            // ── Поток 2: вход кодека ─────────────────────────────────────
-            codecInThread = Thread({
-                try {
-                    while (mRunning && sessionActive.get()) {
-                        val frame = mFrameQueue.poll(200, TimeUnit.MILLISECONDS) ?: continue
-                        var offset = 0
-                        while (offset < frame.data.size && mRunning && sessionActive.get()) {
-                            val idx = finalDecoder.dequeueInputBuffer(5_000L)
-                            if (idx >= 0) {
-                                // Буфер по валидному индексу пропадает только если декодер уже
-                                // разваливается — тогда бросаем кадр и ждём следующий.
-                                val buf = finalDecoder.getInputBuffer(idx) ?: break
-                                buf.clear()
-                                val len = minOf(frame.data.size - offset, buf.remaining())
-                                buf.put(frame.data, offset, len)
-                                // Корректные PTS и флаги — декодер ведёт себя стабильнее
-                                val pts = if (frame.pts < 0) 0L else frame.pts
-                                finalDecoder.queueInputBuffer(idx, 0, len, pts, frame.codecFlags)
-                                offset += len
+                // Поток 2: вход кодека
+                codecInThread = Thread({
+                    try {
+                        while (mRunning && sessionActive.get()) {
+                            val frame = mFrameQueue.poll(200, TimeUnit.MILLISECONDS) ?: continue
+                            var offset = 0
+                            while (offset < frame.data.size && mRunning && sessionActive.get()) {
+                                val idx = created.dequeueInputBuffer(5_000L)
+                                if (idx >= 0) {
+                                    // Буфер по валидному индексу пропадает только если декодер уже
+                                    // разваливается, тогда бросаем кадр и ждём следующий.
+                                    val buf = created.getInputBuffer(idx) ?: break
+                                    buf.clear()
+                                    val len = minOf(frame.data.size - offset, buf.remaining())
+                                    buf.put(frame.data, offset, len)
+                                    val pts = if (frame.pts < 0) 0L else frame.pts
+                                    created.queueInputBuffer(idx, 0, len, pts, frame.codecFlags)
+                                    offset += len
+                                }
                             }
                         }
+                    } catch (_: InterruptedException) {
+                    } catch (_: IllegalStateException) {
                     }
-                } catch (_: InterruptedException) {
-                } catch (_: IllegalStateException) {
-                }
-            }, "scrcpy-codec-in").also { it.isDaemon = true; it.start() }
+                }, "scrcpy-codec-in").also { it.isDaemon = true; it.start() }
 
-            // ── Поток 3: выход кодека ────────────────────────────────────
-            codecOutThread = Thread({
-                val info = MediaCodec.BufferInfo()
-                while (mRunning && sessionActive.get()) {
-                    try {
-                        val idx = finalDecoder.dequeueOutputBuffer(info, 10_000L)
-                        when {
-                            idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED ->
-                                Log.i(TAG, "Output format: ${finalDecoder.outputFormat}")
+                // Поток 3: выход кодека
+                codecOutThread = Thread({
+                    val info = MediaCodec.BufferInfo()
+                    while (mRunning && sessionActive.get()) {
+                        try {
+                            val idx = created.dequeueOutputBuffer(info, 10_000L)
+                            when {
+                                idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED ->
+                                    Log.i(TAG, "Output format: ${created.outputFormat}")
 
-                            idx >= 0 -> {
-                                val isConfig =
-                                    (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
-                                if (!isConfig && info.size > 0) {
-                                    synchronized(frameLock) {
-                                        val img = finalDecoder.getOutputImage(idx)
-                                        if (img != null) {
-                                            try {
-                                                if (!sessionActive.get()) break
-                                                processImageDirect(img)
-                                                val decoded = framesDecoded.incrementAndGet()
-                                                if (decoded == 1) Log.i(
-                                                    TAG,
-                                                    "✓ First frame (${img.width}×${img.height})"
-                                                )
-                                                if (decoded % 100 == 0) Log.d(
-                                                    TAG,
-                                                    "Frames: $decoded bytes: $bytesReceived queue: ${mFrameQueue.size}"
-                                                )
-                                            } finally {
-                                                img.close()
+                                idx >= 0 -> {
+                                    val isConfig =
+                                        (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
+                                    if (!isConfig && info.size > 0) {
+                                        synchronized(frameLock) {
+                                            val img = created.getOutputImage(idx)
+                                            if (img != null) {
+                                                try {
+                                                    if (!sessionActive.get()) break
+                                                    processImageDirect(img)
+                                                    val decoded = framesDecoded.incrementAndGet()
+                                                    if (decoded == 1 && img.planes.size >= 3) {
+                                                        val yP = img.planes[0]
+                                                        val uP = img.planes[1]
+                                                        Log.i(
+                                                            TAG,
+                                                            "First frame (${img.width}x${img.height}, " +
+                                                                "crop=${img.cropRect}, " +
+                                                                "yStride=${yP.rowStride}, " +
+                                                                "uvStride=${uP.rowStride}/${uP.pixelStride})"
+                                                        )
+                                                    }
+                                                    if (decoded % 100 == 0) Log.d(
+                                                        TAG,
+                                                        "Frames: $decoded bytes: $bytesReceived queue: ${mFrameQueue.size}"
+                                                    )
+                                                } finally {
+                                                    img.close()
+                                                }
                                             }
                                         }
                                     }
+                                    created.releaseOutputBuffer(idx, false)
                                 }
-                                finalDecoder.releaseOutputBuffer(idx, false)
                             }
+                        } catch (e: InterruptedException) {
+                            break
+                        } catch (_: IllegalStateException) {
+                            break
+                        } catch (e: Exception) {
+                            Log.w(
+                                TAG,
+                                "Codec-out error f$framesDecoded: ${e.javaClass.simpleName}: ${e.message}"
+                            )
                         }
-                    } catch (e: InterruptedException) {
-                        break
-                    } catch (_: IllegalStateException) {
-                        break
-                    } catch (e: Exception) {
-                        Log.w(
-                            TAG,
-                            "Codec-out error f$framesDecoded: ${e.javaClass.simpleName}: ${e.message}"
-                        )
                     }
-                }
-            }, "scrcpy-codec-out").also { it.isDaemon = true; it.start() }
+                }, "scrcpy-codec-out").also { it.isDaemon = true; it.start() }
+            }
+
+            if (!useFramedMode || major < 4) {
+                startDecoder(streamW, streamH)
+            }
 
             // ── Поток 1 (текущий): сокет → очередь ───────────────────────
             if (useFramedMode) {
@@ -554,13 +569,24 @@ class ScrcpyEncoder(
                         Log.i(TAG, "Session meta: ${sessW}x$sessH")
                         lastActivity.set(System.currentTimeMillis())
                         bytesReceived += 12
+                        if (decoder == null) {
+                            startDecoder(sessW, sessH)
+                        } else if (sessW > 0 && sessH > 0 && (sessW != decoderW || sessH != decoderH)) {
+                            // Смена ориентации на лету: пересоздаём сессию, чтобы OMX-декодер
+                            // перенастроился с чистого листа без старого slice-height.
+                            Log.i(
+                                TAG,
+                                "Session size changed (${decoderW}x${decoderH} to ${sessW}x${sessH}), restarting"
+                            )
+                            break
+                        }
                         continue
                     }
 
                     if (frameLen <= 0 || frameLen > MAX_FRAME_BYTES) {
                         Log.e(
                             TAG,
-                            "Invalid frame length: $frameLen (ptsAndFlags=$ptsAndFlags) — stream likely corrupt"
+                            "Invalid frame length: $frameLen (ptsAndFlags=$ptsAndFlags), stream likely corrupt"
                         )
                         break
                     }
@@ -569,6 +595,10 @@ class ScrcpyEncoder(
                     readFully(socketInput, frameData)
                     lastActivity.set(System.currentTimeMillis())
                     bytesReceived += 12 + frameLen
+
+                    if (decoder == null) {
+                        startDecoder(mCapW, mCapH)
+                    }
 
                     val isConfig = (ptsAndFlags and configMask) != 0L
                     val pts = ptsAndFlags and ptsMask
@@ -599,12 +629,8 @@ class ScrcpyEncoder(
         } catch (e: Exception) {
             if (mRunning && !watchdogTriggered.get()) {
                 Log.e(TAG, "Session error: ${e.message}", e)
-                onFatalError?.invoke(
-                    "Scrcpy error: ${e.message}\n\n" +
-                            "Make sure:\n• Wireless Debugging is ON in Developer Options\n" +
-                            "• Tap Allow on the TV when asked\n" +
-                            "• Port matches (use Test ADB Connection)"
-                )
+                val detail = e.message ?: e.javaClass.simpleName
+                onFatalError?.invoke(mContext.getString(R.string.adb_test_failed, detail))
                 mRunning = false
             } else if (watchdogTriggered.get()) {
                 Log.i(TAG, "Session interrupted by startup watchdog, supervisor will restart")
@@ -662,95 +688,47 @@ class ScrcpyEncoder(
         val yP = image.planes[0]
         val uP = image.planes[1]
         val vP = image.planes[2]
-        val yBuf = yP.buffer
-        val uBuf = uP.buffer
-        val vBuf = vP.buffer
-        val yRS = yP.rowStride
-        val yPS = yP.pixelStride
-        val uvRS = uP.rowStride
-        val uvPS = uP.pixelStride
-        // Узкий кадр с декодера (у screenrecord на TUVIO был шириной 16) не должен ронять поток
-        val targetW = mOptions.captureQuality.coerceIn(minOf(64, w), w)
-        val step = max(1, w / targetW)
-        val sw = (w / step).coerceAtLeast(1)
-        val sh = (h / step).coerceAtLeast(1)
+        val rect = image.cropRect
+        val crop = YuvFrameSampler.resolveCrop(w, h, rect.left, rect.top, rect.right, rect.bottom)
+        val grid = YuvFrameSampler.computeGrid(crop.width, crop.height, mOptions.captureQuality)
         if (mOptions.useAverageColor) {
-            sendAvgDirect(yBuf, uBuf, vBuf, step, sw, sh, yRS, yPS, uvRS, uvPS)
-        } else {
-            sendRgbDirect(yBuf, uBuf, vBuf, step, sw, sh, yRS, yPS, uvRS, uvPS)
-        }
-    }
-
-    private fun sendRgbDirect(
-        yBuf: ByteBuffer, uBuf: ByteBuffer, vBuf: ByteBuffer,
-        step: Int, sw: Int, sh: Int, yRS: Int, yPS: Int, uvRS: Int, uvPS: Int,
-    ) {
-        // Размер сверяем точно: Hyperion сериализует весь массив, и буфер длиннее кадра
-        // ушёл бы на сервер с хвостом от прежнего разрешения.
-        val rgbSize = sw * sh * 3
-        val existing = mRgbBuffer
-        val rgb =
-            if (existing != null && existing.size == rgbSize) existing else ByteArray(rgbSize).also {
-                mRgbBuffer = it
-            }
-        var dst = 0
-        for (sy in 0 until sh) {
-            val srcY = sy * step
-            val uvRow = srcY / 2
-            for (sx in 0 until sw) {
-                val srcX = sx * step
-                val y = yBuf.get(srcY * yRS + srcX * yPS).toInt() and 0xFF
-                val uvOff = uvRow * uvRS + (srcX / 2) * uvPS
-                val u = uBuf.get(uvOff).toInt() and 0xFF
-                val v = vBuf.get(uvOff).toInt() and 0xFF
-                val c = y - 16
-                val d = u - 128
-                val e = v - 128
-                rgb[dst++] = ((298 * c + 409 * e + 128) shr 8).coerceIn(0, 255).toByte()
-                rgb[dst++] = ((298 * c - 100 * d - 208 * e + 128) shr 8).coerceIn(0, 255).toByte()
-                rgb[dst++] = ((298 * c + 516 * d + 128) shr 8).coerceIn(0, 255).toByte()
-            }
-        }
-        ColorProcessor.processRgbData(rgb, mOptions)
-        val cropped = mBorderCropper.applyForEncoder(rgb, sw, sh, mOptions)
-        mListener.sendFrame(cropped.rgb, cropped.width, cropped.height)
-    }
-
-    private fun sendAvgDirect(
-        yBuf: ByteBuffer, uBuf: ByteBuffer, vBuf: ByteBuffer,
-        step: Int, sw: Int, sh: Int, yRS: Int, yPS: Int, uvRS: Int, uvPS: Int,
-    ) {
-        var rSum = 0L
-        var gSum = 0L
-        var bSum = 0L
-        var cnt = 0
-        for (sy in 0 until sh) {
-            val srcY = sy * step
-            val uvRow = srcY / 2
-            for (sx in 0 until sw) {
-                val srcX = sx * step
-                val y = yBuf.get(srcY * yRS + srcX * yPS).toInt() and 0xFF
-                val uvOff = uvRow * uvRS + (srcX / 2) * uvPS
-                val u = uBuf.get(uvOff).toInt() and 0xFF
-                val v = vBuf.get(uvOff).toInt() and 0xFF
-                val c = y - 16
-                val d = u - 128
-                val e = v - 128
-                rSum += ((298 * c + 409 * e + 128) shr 8).coerceIn(0, 255)
-                gSum += ((298 * c - 100 * d - 208 * e + 128) shr 8).coerceIn(0, 255)
-                bSum += ((298 * c + 516 * d + 128) shr 8).coerceIn(0, 255)
-                cnt++
-            }
-        }
-        if (cnt > 0) {
-            val (ro, go, bo) = ColorProcessor.processColor(
-                (rSum / cnt).toInt(), (gSum / cnt).toInt(), (bSum / cnt).toInt(),
-                mOptions.brightness, mOptions.contrast,
-                mOptions.blackLevel, mOptions.whiteLevel, mOptions.saturation,
-                mOptions.brightnessR, mOptions.brightnessG, mOptions.brightnessB,
-                mOptions.gammaR, mOptions.gammaG, mOptions.gammaB
+            val avg = YuvFrameSampler.sampleAverageRgb(
+                yP.buffer, uP.buffer, vP.buffer,
+                crop, grid,
+                yP.rowStride, yP.pixelStride,
+                uP.rowStride, uP.pixelStride,
+                vP.rowStride, vP.pixelStride
             )
-            mListener.sendFrame(byteArrayOf(ro.toByte(), go.toByte(), bo.toByte()), 1, 1)
+            if (avg >= 0) {
+                val (ro, go, bo) = ColorProcessor.processColor(
+                    (avg shr 16) and 0xFF, (avg shr 8) and 0xFF, avg and 0xFF,
+                    mOptions.brightness, mOptions.contrast,
+                    mOptions.blackLevel, mOptions.whiteLevel, mOptions.saturation,
+                    mOptions.brightnessR, mOptions.brightnessG, mOptions.brightnessB,
+                    mOptions.gammaR, mOptions.gammaG, mOptions.gammaB
+                )
+                mListener.sendFrame(byteArrayOf(ro.toByte(), go.toByte(), bo.toByte()), 1, 1)
+            }
+        } else {
+            // Размер сверяем точно: Hyperion сериализует весь массив, и буфер длиннее кадра
+            // ушёл бы на сервер с хвостом от прежнего разрешения.
+            val rgbSize = grid.width * grid.height * 3
+            val existing = mRgbBuffer
+            val rgb =
+                if (existing != null && existing.size == rgbSize) existing else ByteArray(rgbSize).also {
+                    mRgbBuffer = it
+                }
+            YuvFrameSampler.sampleRgb(
+                yP.buffer, uP.buffer, vP.buffer,
+                crop, grid,
+                yP.rowStride, yP.pixelStride,
+                uP.rowStride, uP.pixelStride,
+                vP.rowStride, vP.pixelStride,
+                rgb
+            )
+            ColorProcessor.processRgbData(rgb, mOptions)
+            val cropped = mBorderCropper.applyForEncoder(rgb, grid.width, grid.height, mOptions)
+            mListener.sendFrame(cropped.rgb, cropped.width, cropped.height)
         }
     }
 

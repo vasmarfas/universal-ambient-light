@@ -10,7 +10,6 @@ import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
-import com.vasmarfas.UniversalAmbientLight.BuildConfig
 import com.vasmarfas.UniversalAmbientLight.R
 import com.vasmarfas.UniversalAmbientLight.common.network.HyperionThread
 import com.vasmarfas.UniversalAmbientLight.common.util.AdbSetup
@@ -617,7 +616,7 @@ class MtkMicapCaptureEncoder(
         private const val VENDOR_LIBRARY = "/vendor/lib/libmi3.so"
         /** Widest output frame. The quality entries above it are frame heights of the
          * MediaProjection method, not selectable for MI_CAP; a stored one is limited. */
-        private const val MAX_OUTPUT_WIDTH = 512
+        internal const val MAX_OUTPUT_WIDTH = 512
         /** Narrowest frame asked from the capture engine; the server reduces it further. */
         private const val MIN_ENGINE_WIDTH = 128
 
@@ -705,10 +704,11 @@ class MtkMicapCaptureEncoder(
          * false; later calls return the finished result. Needs [context] for the app's
          * own ADB key, used when su is not available to the app.
          */
-        fun isAvailable(context: Context): Boolean {
-            // Full flavor only: the Google Play build ships no server binary, so no root
-            // probe is run for it either.
-            if (!BuildConfig.HAS_MICAP_CAPTURE) return false
+        fun isAvailable(context: Context, retry: Boolean = false): Boolean {
+            if (retry && sCachedAvailable == false) {
+                sCachedAvailable = null
+                sCheckStarted.set(false)
+            }
             sCachedAvailable?.let { return it }
             if (!Build.SUPPORTED_32_BIT_ABIS.contains(ABI) || !vendorLibraryMaybePresent()) return false
             if (sCheckStarted.compareAndSet(false, true)) {

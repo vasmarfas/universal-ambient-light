@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="play_update_ready">Mise à jour téléchargée. Redémarrer pour l\'installer ?</string>
+</resources>

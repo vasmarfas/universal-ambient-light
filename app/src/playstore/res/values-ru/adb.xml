@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_summary_adb_pair">ADB Stream поддерживает сопряжение по Wi-Fi. Для scrcpy и ADB Screenshot нужен уже включённый TCP-порт ADB.</string>
+    <string name="adb_pair_instruction">ADB позволяет захватывать экран для подсветки и управлять ТВ с сопряжённого телефона. Hyperion может получать кадры экрана по сети. Разрешайте доступ только доверенным устройствам.</string>
+    <string name="remote_host_enable_summary">Сопряжённый телефон сможет включать захват экрана, нажимать кнопки, управлять курсором и вводить текст на ТВ.</string>
+    <string name="remote_error_activity_blocked">Для продолжения откройте приложение на ТВ.</string>
+    <string name="remote_error_background_start">Android заблокировал фоновый запуск. Откройте приложение на ТВ.</string>
+    <string name="calibration_no_usage_access">Задержка сохранится для всех приложений. Для отдельных настроек разрешите доступ к статистике использования в настройках Android на ТВ.</string>
+    <string name="delay_no_usage_access">Для задержки по приложениям разрешите доступ к статистике использования в настройках Android на ТВ.</string>
+    <string name="tv_remote_no_cursor">Чтобы видеть курсор, разрешите показ поверх других приложений в настройках Android на ТВ.</string>
+    <string name="remote_input_needs_adb">Для этого действия настройте ADB на ТВ (%1$s).</string>
+    <string name="adb_legacy_title">ADB по TCP для scrcpy и ADB Screenshot</string>
+    <string name="adb_legacy_btn">Проверить подключение по TCP</string>
+    <string name="adb_test_failed">Ошибка подключения: %1$s\n\nПроверьте режим и порт ADB на этом устройстве.</string>
+    <string name="adb_grant_description">Разрешениями можно управлять в настройках Android на этом устройстве.</string>
+    <string name="autostart_permissions_missing">После сна Android может запросить разрешение на захват экрана.</string>
+</resources>

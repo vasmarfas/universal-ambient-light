@@ -330,6 +330,12 @@ private fun ColumnScope.WledSettings(prefs: Preferences, state: SettingsScreenSt
 @Composable
 private fun ColumnScope.HyperionSettings(prefs: Preferences, state: SettingsScreenState) {
     val context = LocalContext.current
+    Text(
+        text = stringResource(R.string.hyperion_network_notice),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+    )
     EditTextPreference(
         prefs = prefs,
         keyRes = R.string.pref_key_priority,

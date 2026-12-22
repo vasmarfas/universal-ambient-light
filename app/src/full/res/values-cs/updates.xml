@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_title">Aktualizace aplikace</string>
+    <string name="update_offer">Na GitHubu je dostupná verze %1$s. Stáhnout a nainstalovat? Android může požádat o povolení instalace z této aplikace.</string>
+    <string name="update_permission">V nastavení Androidu povolte instalaci z této aplikace.</string>
+    <string name="update_progress">Staženo %1$d%%</string>
+    <string name="update_installing">Instalace aktualizace</string>
+    <string name="update_failed">Aktualizace se nezdařila. Zkontrolujte připojení, volné místo a oprávnění k instalaci. Verze musí být podepsána stejným klíčem.</string>
+    <string name="update_download">Stáhnout a nainstalovat</string>
+</resources>

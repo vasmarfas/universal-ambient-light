@@ -75,7 +75,13 @@ The latest versions (**TV** and **Mobile**) can be downloaded from the [Releases
 
 ### [Google Play](https://play.google.com/store/apps/details?id=com.vasmarfas.UniversalAmbientLight)
 
+The playstore build supports MediaProjection, scrcpy, ADB Stream and ADB Screenshot. On Android 11 and later, ADB Stream and the TV remote support manual wireless pairing by code. Scrcpy and ADB Screenshot require an existing ADB TCP port with key authorization. You can test the connection in Settings. This build does not change the debugging mode or grant itself permissions. Battery optimization opens the Android settings.
+
+Camera input, effects, all lighting controllers and backlight sync on compatible TCL TVs are available. Google Play offers in-app updates on supported devices. On Android TV, use the Play Store to update.
+
 ### [RuStore](https://www.rustore.ru/catalog/app/com.vasmarfas.UniversalAmbientLight)
+
+GitHub and RuStore distribute the full build. It also supports Accessibility, Screencap Shell, root and model-specific TV capture. MI_CAP requires root and can capture protected windows. Use it only with content you are allowed to capture. At startup it checks the latest stable GitHub release. If you accept, it downloads the same APK for phones and TVs and verifies its checksum, version and signature. Android may ask you to allow installs from this source or confirm the update.
 
 ### Experimental: External USB Camera Support
 An experimental build with **external USB camera (UVC) support** is available for advanced setups — for devices where screen capture is limited or not optimal. This version uses userspace drivers and is distributed outside Google Play.  
@@ -144,11 +150,9 @@ stop the others; it retries in the background and shows up only in the log.
 ### 3.1. Camera Mode Setup
 When using **Camera** as the capture source:
 1. Grant **Camera** permission when prompted.
-2. Open **Settings** → **Camera Corner Setup**.
-3. Position your device so the camera can see the TV screen.
-4. Drag the four corner markers (TL, TR, BR, BL) to match the edges of your TV screen.
-5. Tap **Save** to store the corner positions.
-6. The app will use these corners for perspective correction during capture.
+2. Pick the camera in **Settings** (Automatic prefers an external camera or USB HDMI grabber, then back, then front). You can also switch cameras right on the preview screen.
+3. For a USB HDMI grabber exposed through Camera2, enable **Whole frame (HDMI grabber)**: the full 16:9 image goes straight to the LEDs without 4-corner perspective correction, and **Camera Corner Setup** becomes **Camera preview**.
+4. For a regular camera filming the TV, open **Camera Corner Setup**, drag the four corner markers (TL, TR, BR, BL) to match the edges of the TV screen and tap **Save**.
 
 **Tips:**
 - Use the live preview on the main screen to calibrate your device position before starting capture.

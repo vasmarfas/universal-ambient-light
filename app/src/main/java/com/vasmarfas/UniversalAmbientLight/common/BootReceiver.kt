@@ -7,19 +7,31 @@ import com.vasmarfas.UniversalAmbientLight.common.remote.RemoteControlService
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        when (intent.action) {
+        val action = intent.action ?: return
+        when (action) {
             Intent.ACTION_BOOT_COMPLETED,
             // «Быстрый старт» части ТВ и приставок (MTK, HTC-наследие): выход из глубокого сна
             // без настоящей перезагрузки, BOOT_COMPLETED в этом случае не приходит
             ACTION_QUICKBOOT_POWERON,
             ACTION_HTC_QUICKBOOT_POWERON,
             // Обновление из стора убивает процесс вместе с подсветкой посреди фильма
-            Intent.ACTION_MY_PACKAGE_REPLACED -> {
-                RemoteControlService.startIfEnabled(context)
-                AutoStart.onBoot(context, intent.action.orEmpty())
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            AutoStart.ACTION_WATCHDOG -> Unit
+            else -> return
+        }
+        val app = context.applicationContext
+        val pending = goAsync()
+        AutoStart.worker.execute {
+            try {
+                if (action == AutoStart.ACTION_WATCHDOG) {
+                    AutoStart.onWatchdog(app)
+                } else {
+                    RemoteControlService.startIfEnabled(app)
+                    AutoStart.onBoot(app, action)
+                }
+            } finally {
+                pending.finish()
             }
-
-            AutoStart.ACTION_WATCHDOG -> AutoStart.onWatchdog(context)
         }
     }
 

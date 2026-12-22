@@ -1,16 +1,12 @@
 package com.vasmarfas.UniversalAmbientLight
 
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.os.Handler
 import android.os.Looper
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.widget.Toast
 import androidx.core.app.TaskStackBuilder
-import androidx.core.content.ContextCompat
 import com.vasmarfas.UniversalAmbientLight.common.BootActivity
 import com.vasmarfas.UniversalAmbientLight.common.ScreenGrabberService
 import com.vasmarfas.UniversalAmbientLight.common.util.AnalyticsHelper
@@ -19,12 +15,12 @@ class QuickTileService : TileService() {
     private val REMOVE_LISTENER_DELAY = 1000 * 10 // 10 second delay to remove listener
     private val mHandle = Handler(Looper.getMainLooper())
 
-    private val mMessageReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
+    private val mStatusListener = object : ScreenGrabberService.StatusListener {
+        override fun onStatus(status: ScreenGrabberService.Status) {
             val tile = qsTile
             if (tile != null) {
-                val running = intent.getBooleanExtra(ScreenGrabberService.BROADCAST_TAG, false)
-                val error = intent.getStringExtra(ScreenGrabberService.BROADCAST_ERROR)
+                val running = status.running
+                val error = status.error
                 tile.state = if (running) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
                 tile.updateTile()
                 if (error != null) {
@@ -34,13 +30,8 @@ class QuickTileService : TileService() {
         }
     }
 
-    private val unregisterReceiverRunner = Runnable {
-        try {
-            unregisterReceiver(mMessageReceiver)
-        } catch (_: IllegalArgumentException) {
-            // Context.unregisterReceiver, в отличие от LocalBroadcastManager, бросает
-            // исключение, если приёмник уже снят; для нас это не ошибка.
-        }
+    private val mStopListening = Runnable {
+        ScreenGrabberService.removeStatusListener(mStatusListener)
         mIsListening = false
     }
 
@@ -48,12 +39,7 @@ class QuickTileService : TileService() {
         super.onStartListening()
         mHandle.removeCallbacksAndMessages(null)
         if (!mIsListening) {
-            ContextCompat.registerReceiver(
-                this,
-                mMessageReceiver,
-                IntentFilter(ScreenGrabberService.BROADCAST_FILTER),
-                ContextCompat.RECEIVER_NOT_EXPORTED
-            )
+            ScreenGrabberService.addStatusListener(mStatusListener)
             mIsListening = true
         }
         if (isServiceRunning) {
@@ -71,14 +57,12 @@ class QuickTileService : TileService() {
 
     override fun onStopListening() {
         super.onStopListening()
-        mHandle.postDelayed(unregisterReceiverRunner, REMOVE_LISTENER_DELAY.toLong())
+        mHandle.postDelayed(mStopListening, REMOVE_LISTENER_DELAY.toLong())
     }
 
     override fun onDestroy() {
-        // Отложенный runner мёртвого экземпляра иначе сбросил бы флаг у нового, а приёмник
-        // утёк бы вместе с сервисом (has leaked IntentReceiver)
         mHandle.removeCallbacksAndMessages(null)
-        unregisterReceiverRunner.run()
+        mStopListening.run()
         super.onDestroy()
     }
 

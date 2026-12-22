@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+  <string-array name="pref_list_capture_method">
+    <item>MediaProjection (Standard)</item>
+    <item>Scrcpy (ADB, ~30ms) ★★★★★</item>
+    <item>ADB Stream (H.264, ~50ms)</item>
+    <item>Screencap (Shell / ADB)</item>
+    <item>Screencap (Root)</item>
+    <item>ADB (Screenshot, ~200ms)</item>
+    <item>Accessibility (Android 11+)</item>
+    <item>MTK Hardware Capture (Root)</item>
+    <item>MStar VSS Hardware Capture (Root)</item>
+    <item>MStar MI_CAP Hardware Capture (Root)</item>
+  </string-array>
+  <string-array name="pref_list_capture_method_values">
+    <item>media_projection</item>
+    <item>scrcpy</item>
+    <item>adb_stream</item>
+    <item>screencap_shell</item>
+    <item>screencap_root</item>
+    <item>adb_local</item>
+    <item>accessibility</item>
+    <item>mtk_thal_capture</item>
+    <item>mstar_vss_capture</item>
+    <item>mtk_micap_capture</item>
+  </string-array>
+  <string name="accessibility_service_description">Lets Universal Ambient Light capture the screen for the ambient lighting and press TV buttons on commands from a paired phone.</string>
+  <string name="adb_grant_success">Done: screen capture without confirmation, windows over other apps and background work are allowed.</string>
+  <string name="adb_grant_partial">Not applied: %1$s. This firmware may not support it.</string>
+  <string name="adb_grant_failed">Could not grant permissions: %1$s</string>
+    <string name="error_mstar_capture_stopped">MStar hardware capture stopped: %1$s</string>
+    <string name="error_micap_root_required">MI_CAP hardware capture needs root. Grant su to the app, or run ADB as root on the TV (adb tcpip 5555 on a rooted adbd). Details: %1$s</string>
+</resources>

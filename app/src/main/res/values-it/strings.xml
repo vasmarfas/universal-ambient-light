@@ -1,3 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <resources>
+  <string name="hyperion_network_notice">Hyperion invia immagini dello schermo o della fotocamera al server configurato senza crittografia. Usa una rete fidata.</string>
+  <string name="pref_title_battery_settings">Ottimizzazione batteria</string>
+  <string name="pref_summary_battery_settings">Gestisci l\'attività in background nelle impostazioni Android</string>
 </resources>

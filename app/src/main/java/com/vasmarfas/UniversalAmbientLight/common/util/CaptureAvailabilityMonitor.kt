@@ -1,21 +1,14 @@
 package com.vasmarfas.UniversalAmbientLight.common.util
 
-import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import com.vasmarfas.UniversalAmbientLight.common.MStarVssCaptureEncoder
-import com.vasmarfas.UniversalAmbientLight.common.MtkMicapCaptureEncoder
-import com.vasmarfas.UniversalAmbientLight.common.MtkThalCaptureEncoder
 
-// Проверка передаётся в [mIsAvailable]: она сама не блокирует (первый вызов запускает
-// её в фоне и возвращает false), а Handler перечитывает готовый результат, не добавляя
-// корутину в Compose.
 internal class CaptureAvailabilityMonitor(
     private val mIsAvailable: () -> Boolean,
+    private var mChecksRemaining: Int = 20,
     private val mOnAvailable: () -> Unit,
 ) {
     private val mHandler = Handler(Looper.getMainLooper())
-    private var mChecksRemaining = 20
     private val mCheck = object : Runnable {
         override fun run() {
             if (mIsAvailable()) {
@@ -32,11 +25,5 @@ internal class CaptureAvailabilityMonitor(
 
     fun stop() {
         mHandler.removeCallbacks(mCheck)
-    }
-
-    companion object {
-        fun isAvailable(context: Context): Boolean =
-            MtkMicapCaptureEncoder.isAvailable(context) || MtkThalCaptureEncoder.isAvailable() ||
-                MStarVssCaptureEncoder.isAvailable()
     }
 }

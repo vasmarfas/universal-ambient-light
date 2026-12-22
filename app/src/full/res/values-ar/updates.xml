@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_title">تحديث التطبيق</string>
+    <string name="update_offer">يتوفر الإصدار %1$s على GitHub. هل تريد تنزيله وتثبيته؟ قد يطلب Android السماح بالتثبيت من هذا التطبيق.</string>
+    <string name="update_permission">للمتابعة، اسمح بالتثبيت من هذا التطبيق في إعدادات Android.</string>
+    <string name="update_progress">تم تنزيل %1$d%%</string>
+    <string name="update_installing">جارٍ تثبيت التحديث</string>
+    <string name="update_failed">تعذّر التحديث. تحقّق من الاتصال والمساحة المتاحة وإذن التثبيت. يجب توقيع الإصدار بنفس المفتاح.</string>
+    <string name="update_download">تنزيل وتثبيت</string>
+</resources>

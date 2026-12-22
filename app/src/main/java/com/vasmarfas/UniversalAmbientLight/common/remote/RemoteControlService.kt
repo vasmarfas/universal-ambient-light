@@ -5,10 +5,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.net.nsd.NsdManager
@@ -53,10 +51,10 @@ class RemoteControlService : Service() {
     @Volatile
     private var mError: String? = null
 
-    private val mStatusReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            mRunning = intent.getBooleanExtra(ScreenGrabberService.BROADCAST_TAG, false)
-            mError = intent.getStringExtra(ScreenGrabberService.BROADCAST_ERROR)
+    private val mStatusListener = object : ScreenGrabberService.StatusListener {
+        override fun onStatus(status: ScreenGrabberService.Status) {
+            mRunning = status.running
+            mError = status.error
             mServer?.broadcast(JSONObject().put("ev", RemoteProtocol.EVENT_STATUS).put("status", status()))
         }
     }
@@ -102,12 +100,7 @@ class RemoteControlService : Service() {
         sPort = port
         registerNsd(config, port)
 
-        ContextCompat.registerReceiver(
-            this,
-            mStatusReceiver,
-            IntentFilter(ScreenGrabberService.BROADCAST_FILTER),
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
+        ScreenGrabberService.addStatusListener(mStatusListener)
         Preferences.defaultSharedPreferences(this).registerOnSharedPreferenceChangeListener(mPrefsListener)
         sRunning = true
         notifyListeners()
@@ -141,11 +134,7 @@ class RemoteControlService : Service() {
         sClients = emptyList()
         notifyListeners()
         mHandler.removeCallbacksAndMessages(null)
-        try {
-            unregisterReceiver(mStatusReceiver)
-        } catch (_: IllegalArgumentException) {
-            // onCreate мог оборваться раньше регистрации (порт не открылся).
-        }
+        ScreenGrabberService.removeStatusListener(mStatusListener)
         Preferences.defaultSharedPreferences(this).unregisterOnSharedPreferenceChangeListener(mPrefsListener)
         unregisterNsd()
         mServer?.stop()

@@ -14,11 +14,11 @@ import com.vasmarfas.UniversalAmbientLight.common.util.AdbPortResolver
 import com.vasmarfas.UniversalAmbientLight.common.util.AppAdbConnectionManager
 import com.vasmarfas.UniversalAmbientLight.common.util.AppOptions
 import com.vasmarfas.UniversalAmbientLight.common.util.ColorProcessor
+import com.vasmarfas.UniversalAmbientLight.common.util.YuvFrameSampler
 import dadb.Dadb
 import io.github.muntashirakon.adb.AdbPairingRequiredException
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
-import kotlin.math.max
 
 /**
  * Захват с низкой задержкой через `screenrecord --output-format=h264`, поток идёт по ADB.
@@ -78,9 +78,10 @@ class ScreenrecordEncoder(
         } else {
             270
         }
-        if (h % 2 != 0) h++
+        // Высоту выравниваем кратно 16 (макроблок H.264): на Amlogic высота 270 расходилась
+        // с выравниванием кодека и давала сдвиг UV-плоскости.
         mCapW = w
-        mCapH = h
+        mCapH = YuvFrameSampler.alignToMacroblock(h)
         startCapture()
     }
 
@@ -248,10 +249,17 @@ class ScreenrecordEncoder(
                                                 val decoded = framesDecoded.incrementAndGet()
                                                 hasDecodedFrame.set(true)
                                                 lastDecodeActivity.set(System.currentTimeMillis())
-                                                if (decoded == 1) Log.i(
-                                                    TAG,
-                                                    "✓ First frame decoded (${img.width}×${img.height})"
-                                                )
+                                                if (decoded == 1 && img.planes.size >= 3) {
+                                                    val yP = img.planes[0]
+                                                    val uP = img.planes[1]
+                                                    Log.i(
+                                                        TAG,
+                                                        "First frame decoded (${img.width}x${img.height}, " +
+                                                            "crop=${img.cropRect}, " +
+                                                            "yStride=${yP.rowStride}, " +
+                                                            "uvStride=${uP.rowStride}/${uP.pixelStride})"
+                                                    )
+                                                }
                                                 if (decoded % 100 == 0) Log.d(
                                                     TAG,
                                                     "Frames: $decoded, bytes in: ${bytesReceived.get()}, queue: ${mDataQueue.size}"
@@ -523,130 +531,46 @@ class ScreenrecordEncoder(
         val yPlane = image.planes[0]
         val uPlane = image.planes[1]
         val vPlane = image.planes[2]
-
-        val yBuf = yPlane.buffer
-        val uBuf = uPlane.buffer
-        val vBuf = vPlane.buffer
-
-        // Параметры раскладки плоскостей
-        val yRowStride = yPlane.rowStride
-        val yPixStride = yPlane.pixelStride    // always 1
-        val uvRowStride = uPlane.rowStride
-        val uvPixStride = uPlane.pixelStride   // 1 for I420, 2 for NV12
-
-        // Прореживание: captureQuality задаёт целевую ширину в пикселях
-        // TUVIO TD55UFBHH11 (Android 11) отдаёт с декодера кадр шириной 16: нижняя граница
-        // 64 оказывалась выше верхней, и coerceIn ронял поток кодека
-        val targetW = mOptions.captureQuality.coerceIn(minOf(64, w), w)
-        val step = max(1, w / targetW)
-        val sw = (w / step).coerceAtLeast(1)
-        val sh = (h / step).coerceAtLeast(1)
+        val rect = image.cropRect
+        val crop = YuvFrameSampler.resolveCrop(w, h, rect.left, rect.top, rect.right, rect.bottom)
+        val grid = YuvFrameSampler.computeGrid(crop.width, crop.height, mOptions.captureQuality)
 
         if (mOptions.useAverageColor) {
-            sendAvgDirect(
-                yBuf,
-                uBuf,
-                vBuf,
-                step,
-                sw,
-                sh,
-                yRowStride,
-                yPixStride,
-                uvRowStride,
-                uvPixStride
+            val avg = YuvFrameSampler.sampleAverageRgb(
+                yPlane.buffer, uPlane.buffer, vPlane.buffer,
+                crop, grid,
+                yPlane.rowStride, yPlane.pixelStride,
+                uPlane.rowStride, uPlane.pixelStride,
+                vPlane.rowStride, vPlane.pixelStride
             )
+            if (avg >= 0) {
+                val (ro, go, bo) = ColorProcessor.processColor(
+                    (avg shr 16) and 0xFF, (avg shr 8) and 0xFF, avg and 0xFF,
+                    mOptions.brightness, mOptions.contrast,
+                    mOptions.blackLevel, mOptions.whiteLevel, mOptions.saturation,
+                    mOptions.brightnessR, mOptions.brightnessG, mOptions.brightnessB,
+                    mOptions.gammaR, mOptions.gammaG, mOptions.gammaB
+                )
+                mListener.sendFrame(byteArrayOf(ro.toByte(), go.toByte(), bo.toByte()), 1, 1)
+            }
         } else {
-            sendRgbDirect(
-                yBuf,
-                uBuf,
-                vBuf,
-                step,
-                sw,
-                sh,
-                yRowStride,
-                yPixStride,
-                uvRowStride,
-                uvPixStride
+            val rgbSize = grid.width * grid.height * 3
+            val existing = mRgbBuffer
+            val rgb =
+                if (existing != null && existing.size == rgbSize) existing else ByteArray(rgbSize).also {
+                    mRgbBuffer = it
+                }
+            YuvFrameSampler.sampleRgb(
+                yPlane.buffer, uPlane.buffer, vPlane.buffer,
+                crop, grid,
+                yPlane.rowStride, yPlane.pixelStride,
+                uPlane.rowStride, uPlane.pixelStride,
+                vPlane.rowStride, vPlane.pixelStride,
+                rgb
             )
-        }
-    }
-
-    private fun sendRgbDirect(
-        yBuf: java.nio.ByteBuffer, uBuf: java.nio.ByteBuffer, vBuf: java.nio.ByteBuffer,
-        step: Int, sw: Int, sh: Int,
-        yRowStride: Int, yPixStride: Int, uvRowStride: Int, uvPixStride: Int,
-    ) {
-        val rgbSize = sw * sh * 3
-        // Работаем через локальную ссылку — безопасно, даже если stopInternal обнулит mRgbBuffer параллельно.
-        // Размер сверяем точно: Hyperion сериализует весь массив, и буфер длиннее кадра
-        // ушёл бы на сервер с хвостом от прежнего разрешения.
-        val rgb: ByteArray
-        val existing = mRgbBuffer
-        rgb =
-            if (existing != null && existing.size == rgbSize) existing else ByteArray(rgbSize).also {
-                mRgbBuffer = it
-            }
-        var dst = 0
-
-        for (sy in 0 until sh) {
-            val srcY = sy * step
-            val uvRow = srcY / 2
-            for (sx in 0 until sw) {
-                val srcX = sx * step
-                val y = yBuf.get(srcY * yRowStride + srcX * yPixStride).toInt() and 0xFF
-                val uvOff = uvRow * uvRowStride + (srcX / 2) * uvPixStride
-                val u = uBuf.get(uvOff).toInt() and 0xFF
-                val v = vBuf.get(uvOff).toInt() and 0xFF
-                val c = y - 16
-                val d = u - 128
-                val e = v - 128
-                rgb[dst++] = ((298 * c + 409 * e + 128) shr 8).coerceIn(0, 255).toByte()
-                rgb[dst++] = ((298 * c - 100 * d - 208 * e + 128) shr 8).coerceIn(0, 255).toByte()
-                rgb[dst++] = ((298 * c + 516 * d + 128) shr 8).coerceIn(0, 255).toByte()
-            }
-        }
-
-        ColorProcessor.processRgbData(rgb, mOptions)
-        val cropped = mBorderCropper.applyForEncoder(rgb, sw, sh, mOptions)
-        mListener.sendFrame(cropped.rgb, cropped.width, cropped.height)
-    }
-
-    private fun sendAvgDirect(
-        yBuf: java.nio.ByteBuffer, uBuf: java.nio.ByteBuffer, vBuf: java.nio.ByteBuffer,
-        step: Int, sw: Int, sh: Int,
-        yRowStride: Int, yPixStride: Int, uvRowStride: Int, uvPixStride: Int,
-    ) {
-        var rSum = 0L
-        var gSum = 0L
-        var bSum = 0L
-        var cnt = 0
-        for (sy in 0 until sh) {
-            val srcY = sy * step
-            val uvRow = srcY / 2
-            for (sx in 0 until sw) {
-                val srcX = sx * step
-                val y = yBuf.get(srcY * yRowStride + srcX * yPixStride).toInt() and 0xFF
-                val uvOff = uvRow * uvRowStride + (srcX / 2) * uvPixStride
-                val u = uBuf.get(uvOff).toInt() and 0xFF
-                val v = vBuf.get(uvOff).toInt() and 0xFF
-                val c = y - 16
-                val d = u - 128
-                val e = v - 128
-                rSum += ((298 * c + 409 * e + 128) shr 8).coerceIn(0, 255)
-                gSum += ((298 * c - 100 * d - 208 * e + 128) shr 8).coerceIn(0, 255)
-                bSum += ((298 * c + 516 * d + 128) shr 8).coerceIn(0, 255)
-                cnt++
-            }
-        }
-        if (cnt > 0) {
-            val (ro, go, bo) = ColorProcessor.processColor(
-                (rSum / cnt).toInt(), (gSum / cnt).toInt(), (bSum / cnt).toInt(),
-                mOptions.brightness, mOptions.contrast,
-                mOptions.blackLevel, mOptions.whiteLevel, mOptions.saturation,
-                mOptions.brightnessR, mOptions.brightnessG, mOptions.brightnessB,
-                mOptions.gammaR, mOptions.gammaG, mOptions.gammaB
-            )
-            mListener.sendFrame(byteArrayOf(ro.toByte(), go.toByte(), bo.toByte()), 1, 1)
+            ColorProcessor.processRgbData(rgb, mOptions)
+            val cropped = mBorderCropper.applyForEncoder(rgb, grid.width, grid.height, mOptions)
+            mListener.sendFrame(cropped.rgb, cropped.width, cropped.height)
         }
     }
 

@@ -3,6 +3,8 @@ package com.vasmarfas.UniversalAmbientLight.ui.navigation
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -25,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.NavHost
 import androidx.navigation.navArgument
 import androidx.navigation.NavHostController
@@ -514,6 +517,19 @@ fun AppNavHost(
                 pendingPayload = pendingPayload,
                 onPayloadConsumed = onPayloadConsumed
             )
+        }
+    }
+
+    // На Android 17 Navigation 2.9.8 начинает predictive back с уже удалённым экраном.
+    if (Build.VERSION.SDK_INT == Build.VERSION_CODES.CINNAMON_BUN) {
+        val entry by navController.currentBackStackEntryAsState()
+        BackHandler(enabled = entry != null && navController.previousBackStackEntry != null) {
+            val current = navController.currentBackStackEntry
+            if (current === entry && current?.lifecycle?.currentState == Lifecycle.State.RESUMED &&
+                navController.previousBackStackEntry != null
+            ) {
+                navController.popBackStack()
+            }
         }
     }
 }

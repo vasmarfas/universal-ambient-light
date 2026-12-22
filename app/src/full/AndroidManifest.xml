@@ -6,6 +6,10 @@
       (GitHub / RuStore). The Google Play flavor ships without it, so the
       BIND_ACCESSIBILITY_SERVICE service is never declared in that build.
     -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+
     <application>
         <!-- Declared in the full flavor only (GitHub / RuStore): a vendor-specific
              workaround, like the MI_CAP capture method it was added for. -->
@@ -16,6 +20,10 @@
         <meta-data
             android:name="KgznProductFlag"
             android:value="kgzn.flag.keep.alive" />
+
+        <receiver
+            android:name=".UpdateReceiver"
+            android:exported="false" />
 
         <service
             android:name=".common.AccessibilityCaptureService"

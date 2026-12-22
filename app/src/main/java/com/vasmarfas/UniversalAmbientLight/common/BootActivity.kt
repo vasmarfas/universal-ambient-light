@@ -179,10 +179,7 @@ class BootActivity : AppCompatActivity() {
                 // Отказ в диалоге — тоже решение пользователя: иначе сторож автозапуска
                 // показывал бы этот диалог снова каждые несколько минут
                 Preferences(this).putBoolean(R.string.pref_key_lighting_was_active, false)
-                ScreenGrabberService.notifyNotStarted(
-                    this,
-                    getString(R.string.error_media_projection_denied)
-                )
+                ScreenGrabberService.notifyNotStarted(getString(R.string.error_media_projection_denied))
             }
             finish()
         }

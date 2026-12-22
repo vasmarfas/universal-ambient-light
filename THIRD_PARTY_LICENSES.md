@@ -9,9 +9,9 @@ Important:
 
 ## Bundled Binary Component
 
-The app bundles the following third-party binary in `app/src/main/assets/`:
+Both builds bundle the following third-party binary in `app/src/main/assets/`:
 
-1. **scrcpy-server** (v3.3.4)  
+1. **scrcpy-server** (v4.0)
    - Upstream: https://github.com/Genymobile/scrcpy  
    - License: **Apache License 2.0**  
    - Copyright:

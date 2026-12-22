@@ -1,3 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <resources>
+  <string name="hyperion_network_notice">Hyperion sender skjermbilder eller kamerabilder ukryptert til den valgte serveren. Bruk et pålitelig nettverk.</string>
+  <string name="pref_title_battery_settings">Batterioptimalisering</string>
+  <string name="pref_summary_battery_settings">Administrer bakgrunnsaktivitet i Android-innstillingene</string>
 </resources>

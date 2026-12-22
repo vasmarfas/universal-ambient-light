@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="play_update_ready">تم تنزيل التحديث. هل تريد إعادة تشغيل التطبيق لتثبيته؟</string>
+</resources>

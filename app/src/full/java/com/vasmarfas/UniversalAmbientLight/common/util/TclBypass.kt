@@ -218,4 +218,97 @@ object TclBypass {
         val list = pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
         return list != null && !list.isEmpty()
     }
+
+    private val sShellGrantInFlight = AtomicBoolean(false)
+
+    fun tryGrantProjectMediaViaShell(context: Context) {
+        if (!sShellGrantInFlight.compareAndSet(false, true)) return
+
+        Thread {
+            try {
+                val pkg = context.packageName
+                val commands = arrayOf(
+                    "appops set $pkg PROJECT_MEDIA allow",
+                    "appops set $pkg android:project_media allow",
+                    "appops set $pkg SYSTEM_ALERT_WINDOW allow",
+                    "pm grant $pkg android.permission.SYSTEM_ALERT_WINDOW"
+                )
+
+                for (cmd in commands) {
+                    var process: java.lang.Process? = null
+                    try {
+                        process = Runtime.getRuntime().exec(arrayOf("sh", "-c", cmd))
+                        if (!process.waitFor(SHELL_CMD_TIMEOUT_SEC, TimeUnit.SECONDS)) {
+                            try {
+                                process.destroyForcibly()
+                            } catch (_: Exception) {
+                                // Процесс мог завершиться сам между таймаутом и попыткой убить.
+                            }
+                            continue
+                        }
+                        Log.d(TAG, "Executed: $cmd (exit: ${process.exitValue()})")
+                    } catch (e: Exception) {
+                        try {
+                            process?.destroyForcibly()
+                        } catch (_: Exception) {
+                            // Команда и так не выполнилась; убираем процесс best-effort.
+                        }
+                        Log.w(TAG, "Command failed: $cmd")
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Shell commands failed", e)
+            } finally {
+                sShellGrantInFlight.set(false)
+            }
+        }.apply { isDaemon = true; name = "ShellGrantAsync" }.start()
+    }
+
+    fun showFullPermissionDialog(activity: Activity, onRetry: Runnable?) {
+        val deviceInfo = "Device: " + Build.MANUFACTURER + " " + Build.MODEL
+
+        val message = """
+            Screen recording permission could not be obtained.
+
+            Your TV may be blocking the permission dialog.
+
+            SOLUTIONS:
+
+            1. OVERLAY PERMISSION:
+               Settings > Apps > Special access > Display over other apps
+
+            2. APP PERMISSIONS:
+               Settings > Apps > Universal Ambient Light > Permissions
+
+            3. AUTO-START (TCL/Smart TVs):
+               Settings > Privacy > Special app access > Auto-start
+               OR Settings > Apps > App management
+
+            4. BATTERY OPTIMIZATION:
+               Settings > Apps > Special access > Battery optimization
+
+            5. ADB COMMAND (requires computer):
+               adb shell appops set ${activity.packageName} PROJECT_MEDIA allow
+
+            $deviceInfo
+            """.trimIndent()
+
+        AlertDialog.Builder(activity)
+            .setTitle("Permission Required")
+            .setMessage(message)
+            .setPositiveButton("Open App Settings") { _, _ -> PermissionHelper.openAppSettings(activity) }
+            .setNeutralButton("Try Overlay") { _, _ ->
+                PermissionHelper.requestOverlayPermission(activity, 999)
+            }
+            .setNegativeButton("Retry") { _, _ ->
+                tryGrantProjectMediaViaShell(activity)
+                if (onRetry != null) {
+                    activity.window.decorView.postDelayed({
+                        onRetry.run()
+                    }, 1000)
+                }
+            }
+            .setCancelable(true)
+            .show()
+    }
 }
