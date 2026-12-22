@@ -56,6 +56,7 @@ fun getCornerName(corner: String): String {
         "top_right" -> stringResource(R.string.led_corner_top_right)
         "bottom_right" -> stringResource(R.string.led_corner_bottom_right)
         "bottom_left" -> stringResource(R.string.led_corner_bottom_left)
+        "bottom_center" -> stringResource(R.string.led_corner_bottom_center)
         else -> corner
     }
 }

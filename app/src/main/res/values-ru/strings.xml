@@ -19,7 +19,7 @@
   <string name="pref_group_connection">Подключение</string>
   <string name="pref_title_host">Хост</string>
   <string name="pref_title_port">Порт</string>
-  <string name="pref_title_led_start_corner">Начальный угол LED</string>
+  <string name="pref_title_led_start_corner">Начальная точка LED</string>
   <string name="pref_title_led_direction">Направление LED</string>
   <string name="pref_title_led_layout">Раскладка LED</string>
   <string name="pref_summary_led_layout">Просмотр и настройка раскладки светодиодов</string>
@@ -61,6 +61,7 @@
   <string name="led_corner_top_right">Верхний правый</string>
   <string name="led_corner_bottom_right">Нижний правый</string>
   <string name="led_corner_bottom_left">Нижний левый</string>
+  <string name="led_corner_bottom_center">Середина снизу</string>
   <string name="action_back">Назад</string>
   <string name="action_ok">ОК</string>
   <string name="action_cancel">Отмена</string>

@@ -126,6 +126,7 @@ abstract class LedStreamClient(
     override fun disconnect() {
         mSmoothing.stop()
         mKeepAlive.shutdownNow()
+        mLayoutTest.setEnabled(false)
         // Последний кадр чёрный и мимо сглаживания: оно уже остановлено, а лента не должна
         // остаться гореть последним цветом до таймаута приёмника
         if (mConnected) {
