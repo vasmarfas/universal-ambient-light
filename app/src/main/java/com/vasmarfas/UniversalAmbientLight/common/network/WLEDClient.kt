@@ -64,6 +64,14 @@ class WLEDClient(
     private val mLayoutTest = LedLayoutTestController(mPrefs) { leds -> sendLedData(leds) }
     private var mLedDataBuffer: Array<ColorRgb>? = null
 
+    // Пакеты DDP и их конверты живут, пока не изменится число светодиодов: отправка идёт до
+    // 60 раз в секунду, и сборка новых массивов на каждую оставляла заметный мусор.
+    // Отправки идут из нескольких потоков (сглаживание, keepalive), поэтому пакеты под замком.
+    private val mDdpLock = Any()
+    private var mDdpChannelCount = -1
+    private var mDdpPackets: Array<ByteArray>? = null
+    private var mDdpDatagrams = emptyArray<DatagramPacket>()
+
     override fun setLayoutTestEnabled(enabled: Boolean) {
         if (enabled) mSmoothing.stop()
         mLayoutTest.setEnabled(enabled, mLastLeds?.size ?: 0)
@@ -359,10 +367,7 @@ class WLEDClient(
             }
 
             if (mProtocol == Protocol.DDP) {
-                val packets = createDdpPackets(leds)
-                for (packet in packets) {
-                    sendPacket(packet)
-                }
+                synchronized(mDdpLock) { sendDdp(leds) }
             } else {
                 // Запасной путь — UDP raw
                 sendUdpRaw(leds)
@@ -389,8 +394,9 @@ class WLEDClient(
         }
     }
 
+    /** Отправляет пакет; конверт по умолчанию новый, для DDP передаётся переиспользуемый. */
     @Throws(IOException::class)
-    private fun sendPacket(packet: ByteArray) {
+    private fun sendPacket(packet: ByteArray, datagram: DatagramPacket = DatagramPacket(packet, packet.size)) {
         val socket = mSocket
         val address = mAddress
         if (socket == null || address == null) {
@@ -398,9 +404,11 @@ class WLEDClient(
             mConnected = false
             return
         }
-        val datagramPacket = DatagramPacket(packet, packet.size, address, mPort)
+        // Адрес мог смениться при переподключении
+        datagram.address = address
+        datagram.port = mPort
         try {
-            socket.send(datagramPacket)
+            socket.send(datagram)
         } catch (e: IOException) {
             // На Android TV во сне sendto может вернуть EPERM. Пересоздаём сокет —
             // это позволяет восстановиться самостоятельно после пробуждения.
@@ -413,14 +421,26 @@ class WLEDClient(
     }
 
     // Реализация протокола DDP
-    private fun createDdpPackets(leds: Array<ColorRgb>): List<ByteArray> {
-        val packets = ArrayList<ByteArray>()
+    private fun sendDdp(leds: Array<ColorRgb>) {
         val bytesPerPixel = bytesPerPixel()
         // Предел пакета в байтах данных, а не в светодиодах: RGBW-лента на пределе в 480
         // светодиодов дала бы 1930 байт — больше MTU, и часть прошивок теряет фрагменты.
         val channelsPerPacket = (DDP_MAX_DATA_BYTES / bytesPerPixel) * bytesPerPixel
         val channelCount = leds.size * bytesPerPixel
         val packetCount = (channelCount + channelsPerPacket - 1) / channelsPerPacket
+
+        var packets = mDdpPackets
+        if (packets == null || mDdpChannelCount != channelCount) {
+            packets = Array(packetCount) { index ->
+                val size = if (index == packetCount - 1) channelCount - channelsPerPacket * index
+                else channelsPerPacket
+                ByteArray(DDP_HEADER_SIZE + size)
+            }
+            mDdpPackets = packets
+            mDdpDatagrams = Array(packetCount) { DatagramPacket(packets[it], packets[it].size) }
+            mDdpChannelCount = channelCount
+        }
+        val datagrams = mDdpDatagrams
 
         var channelOffset = 0
 
@@ -431,7 +451,7 @@ class WLEDClient(
             else
                 channelsPerPacket
 
-            val packet = ByteArray(DDP_HEADER_SIZE + packetDataSize)
+            val packet = packets[packetIndex]
 
             // Заголовок
             packet[0] = (0x40 or (if (isLastPacket) 0x01 else 0x00)).toByte() // VER1 | PUSH
@@ -472,11 +492,12 @@ class WLEDClient(
                 dataIdx = writePixel(packet, dataIdx, leds[ledsProcessed + i], mColorOrder)
             }
 
-            packets.add(packet)
             channelOffset += packetDataSize
         }
 
-        return packets
+        for (i in 0 until packetCount) {
+            sendPacket(packets[i], datagrams[i])
+        }
     }
 
     // Устаревший UDP raw. На порту 19446 WLED слушает приёмник Hyperion (сырой RGB),

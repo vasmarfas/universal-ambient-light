@@ -90,16 +90,13 @@ object ColorProcessor {
 
         // Насыщенность смешивает каналы → путь через LUT неприменим, уходим на попиксельный ниже.
         if (options.saturation == 100) {
-            val rLut = buildChannelLut(options, options.brightnessR, options.gammaR)
-            val gLut = buildChannelLut(options, options.brightnessG, options.gammaG)
-            val bLut = buildChannelLut(options, options.brightnessB, options.gammaB)
-
+            val luts = luts(options)
             var i = 0
             val n = rgbData.size - 2
             while (i < n) {
-                rgbData[i] = rLut[rgbData[i].toInt() and 0xFF]
-                rgbData[i + 1] = gLut[rgbData[i + 1].toInt() and 0xFF]
-                rgbData[i + 2] = bLut[rgbData[i + 2].toInt() and 0xFF]
+                rgbData[i] = luts.red[rgbData[i].toInt() and 0xFF]
+                rgbData[i + 1] = luts.green[rgbData[i + 1].toInt() and 0xFF]
+                rgbData[i + 2] = luts.blue[rgbData[i + 2].toInt() and 0xFF]
                 i += 3
             }
             return
@@ -118,9 +115,10 @@ object ColorProcessor {
         val rangeFactor = if (range > 0) 255f / range else 0f
 
         // Таблицы гаммы переиспользуются, чтобы не звать Math.pow на каждый канал каждого пикселя.
-        val rGammaLut = buildGammaLut(options.gammaR)
-        val gGammaLut = buildGammaLut(options.gammaG)
-        val bGammaLut = buildGammaLut(options.gammaB)
+        val luts = luts(options)
+        val rGammaLut = luts.gammaRed
+        val gGammaLut = luts.gammaGreen
+        val bGammaLut = luts.gammaBlue
 
         var i = 0
         val n = rgbData.size - 2
@@ -158,6 +156,34 @@ object ColorProcessor {
             rgbData[i + 2] = clampToByte(b)
             i += 3
         }
+    }
+
+    /*
+     * Таблицы переживают кадр, пока настройки те же: обработка идёт на каждом кадре, а
+     * настройки между кадрами меняются редко. Таблицы и ключ лежат в одном объекте, чтобы
+     * замена проходила одним присваиванием.
+     */
+    private class Luts(key: IntArray, options: AppOptions) {
+        val key = key
+        val red = buildChannelLut(options, options.brightnessR, options.gammaR)
+        val green = buildChannelLut(options, options.brightnessG, options.gammaG)
+        val blue = buildChannelLut(options, options.brightnessB, options.gammaB)
+        val gammaRed = buildGammaLut(options.gammaR)
+        val gammaGreen = buildGammaLut(options.gammaG)
+        val gammaBlue = buildGammaLut(options.gammaB)
+    }
+
+    @Volatile
+    private var mLuts: Luts? = null
+
+    private fun luts(options: AppOptions): Luts {
+        val key = intArrayOf(
+            options.brightness, options.contrast, options.blackLevel, options.whiteLevel,
+            options.brightnessR, options.gammaR, options.brightnessG, options.gammaG,
+            options.brightnessB, options.gammaB,
+        )
+        mLuts?.let { if (it.key.contentEquals(key)) return it }
+        return Luts(key, options).also { mLuts = it }
     }
 
     private fun clampToByte(v: Float): Byte = when {

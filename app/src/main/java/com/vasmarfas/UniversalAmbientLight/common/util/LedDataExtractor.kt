@@ -104,6 +104,16 @@ object LedDataExtractor {
 
         var ledIdx = 0
 
+        // Сдвиг нумерации по периметру: цвет пишется сразу на место своего светодиода на
+        // ленте, и буфер с его цветами переиспользуется при любом сдвиге. Раньше при
+        // ненулевом сдвиге на каждый кадр собирался новый массив с новыми цветами.
+        val offset = (layout.ledOffset % totalLEDs + totalLEDs) % totalLEDs
+        fun nextLed(): ColorRgb {
+            val index = (ledIdx + offset) % totalLEDs
+            ledIdx++
+            return ledData[index]
+        }
+
         // Область захвата со своим отступом для каждой стороны
         val marginTop = layout.captureMarginTop.coerceIn(0, LedLayout.MAX_CAPTURE_MARGIN)
         val marginRight = layout.captureMarginRight.coerceIn(0, LedLayout.MAX_CAPTURE_MARGIN)
@@ -148,7 +158,7 @@ object LedDataExtractor {
                 val y = (captureBottom - scanDepthV).toInt()
                 val h = scanDepthV
                 setAverageColorFromRect(
-                    ledData[ledIdx++],
+                    nextLed(),
                     screenData,
                     width,
                     height,
@@ -158,7 +168,7 @@ object LedDataExtractor {
                     h
                 )
             } else {
-                ledData[ledIdx++].set(0, 0, 0)
+                nextLed().set(0, 0, 0)
             }
         }
 
@@ -187,7 +197,7 @@ object LedDataExtractor {
                             val y = captureTop.toInt()
                             val h = scanDepthV
                             setAverageColorFromRect(
-                                ledData[ledIdx++],
+                                nextLed(),
                                 screenData,
                                 width,
                                 height,
@@ -197,7 +207,7 @@ object LedDataExtractor {
                                 h
                             )
                         } else {
-                            ledData[ledIdx++].set(0, 0, 0)
+                            nextLed().set(0, 0, 0)
                         }
                     }
                 }
@@ -218,7 +228,7 @@ object LedDataExtractor {
                             val y = captureTop.toInt()
                             val h = scanDepthV
                             setAverageColorFromRect(
-                                ledData[ledIdx++],
+                                nextLed(),
                                 screenData,
                                 width,
                                 height,
@@ -228,7 +238,7 @@ object LedDataExtractor {
                                 h
                             )
                         } else {
-                            ledData[ledIdx++].set(0, 0, 0)
+                            nextLed().set(0, 0, 0)
                         }
                     }
                 }
@@ -243,7 +253,7 @@ object LedDataExtractor {
                             val h =
                                 ((captureTop + (i + 1) * stepRight).toInt() - y).coerceAtLeast(1)
                             setAverageColorFromRect(
-                                ledData[ledIdx++],
+                                nextLed(),
                                 screenData,
                                 width,
                                 height,
@@ -253,7 +263,7 @@ object LedDataExtractor {
                                 h
                             )
                         } else {
-                            ledData[ledIdx++].set(0, 0, 0)
+                            nextLed().set(0, 0, 0)
                         }
                     }
                 }
@@ -271,7 +281,7 @@ object LedDataExtractor {
                                     1
                                 )
                             setAverageColorFromRect(
-                                ledData[ledIdx++],
+                                nextLed(),
                                 screenData,
                                 width,
                                 height,
@@ -281,7 +291,7 @@ object LedDataExtractor {
                                 h
                             )
                         } else {
-                            ledData[ledIdx++].set(0, 0, 0)
+                            nextLed().set(0, 0, 0)
                         }
                     }
                 }
@@ -343,7 +353,7 @@ object LedDataExtractor {
                                     1
                                 )
                             setAverageColorFromRect(
-                                ledData[ledIdx++],
+                                nextLed(),
                                 screenData,
                                 width,
                                 height,
@@ -353,7 +363,7 @@ object LedDataExtractor {
                                 h
                             )
                         } else {
-                            ledData[ledIdx++].set(0, 0, 0)
+                            nextLed().set(0, 0, 0)
                         }
                     }
                 }
@@ -367,7 +377,7 @@ object LedDataExtractor {
                             val y = (captureTop + i * stepLeft).toInt()
                             val h = ((captureTop + (i + 1) * stepLeft).toInt() - y).coerceAtLeast(1)
                             setAverageColorFromRect(
-                                ledData[ledIdx++],
+                                nextLed(),
                                 screenData,
                                 width,
                                 height,
@@ -377,7 +387,7 @@ object LedDataExtractor {
                                 h
                             )
                         } else {
-                            ledData[ledIdx++].set(0, 0, 0)
+                            nextLed().set(0, 0, 0)
                         }
                     }
                 }
@@ -386,21 +396,22 @@ object LedDataExtractor {
 
         // Добиваем остаток, если он вдруг остался
         while (ledIdx < totalLEDs) {
-            ledData[ledIdx++].set(0, 0, 0)
+            nextLed().set(0, 0, 0)
         }
 
-        // Сдвиг светодиодов по периметру
-        val offset = (layout.ledOffset % totalLEDs + totalLEDs) % totalLEDs
-        if (offset == 0) return ledData
-
-        val rotated = Array(totalLEDs) { ColorRgb(0, 0, 0) }
-        for (i in 0 until totalLEDs) {
-            val targetIndex = (i + offset) % totalLEDs
-            rotated[targetIndex].set(ledData[i])
-        }
-
-        return rotated
+        return ledData
     }
+
+    // Порядки обхода заготовлены заранее: разбор кадра выбирает один из них на каждом
+    // кадре, и собирать список заново двадцать раз в секунду нет смысла.
+    private val EDGES_FROM_TOP_LEFT_CLOCKWISE = listOf("top_lr", "right_tb", "bottom_rl", "left_bt")
+    private val EDGES_FROM_TOP_LEFT_COUNTERCLOCKWISE = listOf("left_tb", "bottom_lr", "right_bt", "top_rl")
+    private val EDGES_FROM_TOP_RIGHT_CLOCKWISE = listOf("right_tb", "bottom_rl", "left_bt", "top_lr")
+    private val EDGES_FROM_TOP_RIGHT_COUNTERCLOCKWISE = listOf("top_rl", "left_tb", "bottom_lr", "right_bt")
+    private val EDGES_FROM_BOTTOM_RIGHT_CLOCKWISE = listOf("bottom_rl", "left_bt", "top_lr", "right_tb")
+    private val EDGES_FROM_BOTTOM_RIGHT_COUNTERCLOCKWISE = listOf("right_bt", "top_rl", "left_tb", "bottom_lr")
+    private val EDGES_FROM_BOTTOM_LEFT_CLOCKWISE = listOf("left_bt", "top_lr", "right_tb", "bottom_rl")
+    private val EDGES_FROM_BOTTOM_LEFT_COUNTERCLOCKWISE = listOf("bottom_lr", "right_bt", "top_rl", "left_tb")
 
     /**
      * Порядок обхода сторон по стартовому углу и направлению.
@@ -412,40 +423,40 @@ object LedDataExtractor {
             "top_left" -> {
                 if (direction == "clockwise") {
                     // Из левого верхнего по часовой: вправо по верху, вниз справа, влево по низу, вверх слева
-                    listOf("top_lr", "right_tb", "bottom_rl", "left_bt")
+                    EDGES_FROM_TOP_LEFT_CLOCKWISE
                 } else {
                     // Из левого верхнего против часовой: вниз слева, вправо по низу, вверх справа, влево по верху
-                    listOf("left_tb", "bottom_lr", "right_bt", "top_rl")
+                    EDGES_FROM_TOP_LEFT_COUNTERCLOCKWISE
                 }
             }
 
             "top_right" -> {
                 if (direction == "clockwise") {
                     // Из правого верхнего по часовой: вниз справа, влево по низу, вверх слева, вправо по верху
-                    listOf("right_tb", "bottom_rl", "left_bt", "top_lr")
+                    EDGES_FROM_TOP_RIGHT_CLOCKWISE
                 } else {
                     // Из правого верхнего против часовой: влево по верху, вниз слева, вправо по низу, вверх справа
-                    listOf("top_rl", "left_tb", "bottom_lr", "right_bt")
+                    EDGES_FROM_TOP_RIGHT_COUNTERCLOCKWISE
                 }
             }
 
             "bottom_right" -> {
                 if (direction == "clockwise") {
                     // Из правого нижнего по часовой: влево по низу, вверх слева, вправо по верху, вниз справа
-                    listOf("bottom_rl", "left_bt", "top_lr", "right_tb")
+                    EDGES_FROM_BOTTOM_RIGHT_CLOCKWISE
                 } else {
                     // Из правого нижнего против часовой: вверх справа, влево по верху, вниз слева, вправо по низу
-                    listOf("right_bt", "top_rl", "left_tb", "bottom_lr")
+                    EDGES_FROM_BOTTOM_RIGHT_COUNTERCLOCKWISE
                 }
             }
 
             "bottom_left" -> {
                 if (direction == "clockwise") {
                     // Из левого нижнего по часовой: вверх слева, вправо по верху, вниз справа, влево по низу
-                    listOf("left_bt", "top_lr", "right_tb", "bottom_rl")
+                    EDGES_FROM_BOTTOM_LEFT_CLOCKWISE
                 } else {
                     // Из левого нижнего против часовой: вправо по низу, вверх справа, влево по верху, вниз слева
-                    listOf("bottom_lr", "right_bt", "top_rl", "left_tb")
+                    EDGES_FROM_BOTTOM_LEFT_COUNTERCLOCKWISE
                 }
             }
 
@@ -474,7 +485,7 @@ object LedDataExtractor {
             else -> {
                 // По умолчанию — из левого верхнего по часовой
                 if (logsEnabled) Log.w(TAG, "Unknown start corner: $startCorner, using default")
-                listOf("top_lr", "right_tb", "bottom_rl", "left_bt")
+                EDGES_FROM_TOP_LEFT_CLOCKWISE
             }
         }
     }

@@ -26,6 +26,7 @@ import androidx.annotation.RequiresApi
 import androidx.annotation.StringRes
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import com.vasmarfas.UniversalAmbientLight.BuildConfig
 import com.vasmarfas.UniversalAmbientLight.R
 import com.vasmarfas.UniversalAmbientLight.common.effect.Effect
 import com.vasmarfas.UniversalAmbientLight.common.effect.EffectConfig
@@ -1419,6 +1420,26 @@ class ScreenGrabberService : Service() {
                 onFatalError = { errorMsg ->
                     // Колбэк приходит из потока энкодера — состояние сервиса и
                     // startForeground трогаем только с главного
+                    mHandler?.post {
+                        mStartError = errorMsg
+                        haltStartup()
+                    }
+                }
+            )
+            mActiveBackend = encoder
+            encoder.sendStatus()
+            return
+        }
+
+        // Full flavor only: the Google Play build has no MI_CAP server binary.
+        if (BuildConfig.HAS_MICAP_CAPTURE && method == "mtk_micap_capture") {
+            val encoder = MtkMicapCaptureEncoder(
+                applicationContext,
+                newGate(),
+                metrics.widthPixels,
+                metrics.heightPixels,
+                options,
+                onFatalError = { errorMsg ->
                     mHandler?.post {
                         mStartError = errorMsg
                         haltStartup()
