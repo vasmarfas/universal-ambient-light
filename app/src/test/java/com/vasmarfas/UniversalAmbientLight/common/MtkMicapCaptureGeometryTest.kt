@@ -16,7 +16,14 @@ class MtkMicapCaptureGeometryTest {
         assertEquals(Geometry(128, 72, 128, 72), geometry(128))
         assertEquals(Geometry(256, 144, 256, 144), geometry(256))
         assertEquals(Geometry(512, 288, 512, 288), geometry(512))
-        assertEquals(Geometry(1920, 1080, 1920, 1080), geometry(2160))
+    }
+
+    @Test
+    fun `a stored capture quality above 512 is limited to 512`() {
+        // The entries above 512 are frame heights of the MediaProjection method; for
+        // MI_CAP they are greyed out, and a value stored earlier is not used at its size
+        assertEquals(Geometry(512, 288, 512, 288), geometry(720))
+        assertEquals(Geometry(512, 288, 512, 288), geometry(2160))
     }
 
     @Test
@@ -33,9 +40,9 @@ class MtkMicapCaptureGeometryTest {
 
     @Test
     fun `an output height rounded to an even number comes from the engine`() {
-        // 1080 * 720 / 1920 is 405, which the output rounds up to 406
-        assertEquals(Geometry(720, 406, 720, 406), geometry(720))
-        assertEquals(Geometry(1080, 608, 1080, 608), geometry(1080))
+        // 1080 * 432 / 1920 is 243, which the output rounds up to 244
+        assertEquals(Geometry(432, 244, 432, 244), geometry(432))
+        assertEquals(Geometry(436, 246, 436, 246), geometry(436))
     }
 
     private val binary = "/data/user/0/app/files/mtk_micap_capture_server"
@@ -67,5 +74,34 @@ class MtkMicapCaptureGeometryTest {
         val command = MtkMicapCaptureEncoder.serverCommand(
             binaryPath = "/data/a'b", geometry = geometry, frameRate = 0, logPath = null)
         assertTrue(command, command.contains("'/data/a'\\''b' 128 72 128 72 1"))
+    }
+
+    @Test
+    fun `the error of the su attempt survives the failed ADB fallback`() {
+        // The server ran as root under su and stopped; ADB could not start it either.
+        // Only the last four lines of the attempt are reported.
+        assertEquals(
+            "ADB connection failed: not paired" +
+                ": su: MI_CAP_Init ret=0: su: MI_CAP_Open ret=2" +
+                ": su: MI_DISP_Init ret=0: su: No free capture slot",
+            MtkMicapCaptureEncoder.failureDetails(
+                message = "ADB connection failed: not paired",
+                suDiagnostics = "MI_SYS_Init ret=0\nMI_CAP_Init ret=0\nMI_CAP_Open ret=2\n" +
+                    "  \nMI_DISP_Init ret=0\nNo free capture slot\n",
+                serverDiagnostics = null))
+    }
+
+    @Test
+    fun `the last lines of a stopped server follow the message`() {
+        assertEquals(
+            "Capture stream ended: MI_CAP_Open ret=0: MI_CAP_CaptureOne ret=-2",
+            MtkMicapCaptureEncoder.failureDetails(
+                message = "Capture stream ended", suDiagnostics = null,
+                serverDiagnostics = "MI_CAP_Open ret=0\nMI_CAP_CaptureOne ret=-2\n"))
+    }
+
+    @Test
+    fun `an error report without any detail says so`() {
+        assertEquals("no diagnostics", MtkMicapCaptureEncoder.failureDetails(null, " \n", null))
     }
 }

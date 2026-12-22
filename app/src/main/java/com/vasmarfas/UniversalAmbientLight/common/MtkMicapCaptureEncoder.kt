@@ -10,6 +10,7 @@ import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
+import com.vasmarfas.UniversalAmbientLight.BuildConfig
 import com.vasmarfas.UniversalAmbientLight.R
 import com.vasmarfas.UniversalAmbientLight.common.network.HyperionThread
 import com.vasmarfas.UniversalAmbientLight.common.util.AdbSetup
@@ -26,19 +27,29 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val TAG = "MtkMicapCaptureEncoder"
 private const val STDERR_LINES = 20
 private const val ERROR_LINES = 4
+private const val STDERR_DRAIN_MS = 500L
 
 /** Printed by the shell guard when the server would not run as root. */
 private const val ROOT_REQUIRED = "MICAP_ROOT_REQUIRED"
 private const val PROBE_OK = "MICAP_OK"
 
-/** Neither su nor the ADB connection could start a root server. */
-private class NoRootChannel(message: String, cause: Throwable?) : IOException(message, cause)
+/**
+ * Neither su nor the ADB connection could start a root server. [suDiagnostics] holds what
+ * the su attempt left behind: when the server ran as root there and stopped, its reason
+ * is in it.
+ */
+private class NoRootChannel(
+    message: String,
+    cause: Throwable?,
+    val suDiagnostics: String,
+) : IOException(message, cause)
 
 /**
  * A running capture server: the stop byte goes to [stdin], frames come from [stdout].
@@ -78,9 +89,14 @@ private fun closeQuietly(stream: Closeable?) {
     }
 }
 
+/** The lines of a diagnostics text, without blank ones. */
+private fun nonBlankLines(text: String?): List<String> =
+    text.orEmpty().lines().map { it.trim() }.filter { it.isNotEmpty() }
+
 /** `su -c`: stdout and stderr are separate pipes, so stderr is read live. */
 private class SuChannel(private val process: java.lang.Process) : Channel() {
     private val mErrors = ConcurrentLinkedQueue<String>()
+    private val mStderrDrained = CountDownLatch(1)
 
     override val stdin: OutputStream? get() = process.outputStream
     override val stdout: InputStream get() = process.inputStream
@@ -97,6 +113,16 @@ private class SuChannel(private val process: java.lang.Process) : Channel() {
 
     override fun diagnostics(): String = mErrors.joinToString("\n")
 
+    /** The stderr lines, once the server has stopped writing them. */
+    fun finalDiagnostics(): String {
+        try {
+            mStderrDrained.await(STDERR_DRAIN_MS, TimeUnit.MILLISECONDS)
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+        return diagnostics()
+    }
+
     // stderr is drained in parallel: a talkative vendor library would otherwise fill the
     // pipe and block the server on its next print.
     fun drainStderr() {
@@ -111,6 +137,8 @@ private class SuChannel(private val process: java.lang.Process) : Channel() {
                 }
             } catch (_: IOException) {
                 // The pipe closes together with the server: the normal end of reading.
+            } finally {
+                mStderrDrained.countDown()
             }
         }, "mtk-micap-stderr").apply { isDaemon = true }.start()
     }
@@ -313,24 +341,31 @@ class MtkMicapCaptureEncoder(
     }
 
     // su comes first: it needs no ADB. When it does not start the server, the app's own
-    // ADB connection to the device is used.
+    // ADB connection to the device is used. What the su attempt left behind is kept for
+    // the error report: the server may have run as root there and stopped for a reason
+    // of its own, which the fallback would otherwise hide.
     private fun openChannel(binary: File, geometry: Geometry, logFile: File): Channel {
+        var suDiagnostics = ""
         try {
             val channel = SuChannel(
                 Runtime.getRuntime().exec(arrayOf("su", "-c", serverCommand(binary, geometry, null)))
             )
             channel.drainStderr()
             if (awaitHeader(channel)) return channel
-            Log.w(TAG, "su did not start the capture server: ${channel.diagnostics().take(300)}")
+            // An exited server has written its last lines; a silent one is stopped first.
+            if (channel.isAlive()) channel.close()
+            suDiagnostics = channel.finalDiagnostics()
+            Log.w(TAG, "su did not start the capture server: ${suDiagnostics.take(300)}")
             channel.close()
         } catch (e: IOException) {
+            suDiagnostics = e.message.orEmpty()
             Log.w(TAG, "su is not available to the app: ${e.message}")
         }
         if (!mRunning) throw IOException("Capture stopped before the server started")
         return try {
             openAdbChannel(binary, geometry, logFile)
         } catch (e: Exception) {
-            throw NoRootChannel("ADB connection failed: ${e.message}", e)
+            throw NoRootChannel("ADB connection failed: ${e.message}", e, suDiagnostics)
         }
     }
 
@@ -424,10 +459,9 @@ class MtkMicapCaptureEncoder(
     }
 
     private fun describeFailure(e: Throwable?, channel: Channel?): String {
-        val lines = channel?.diagnostics().orEmpty().lines().map { it.trim() }.filter { it.isNotEmpty() }
-        val details = (listOfNotNull(e?.message?.takeIf { it.isNotBlank() }) + lines.takeLast(ERROR_LINES))
-            .joinToString(": ").ifEmpty { "no diagnostics" }
-        return if (lines.any { ROOT_REQUIRED in it } || e is NoRootChannel) {
+        val serverDiagnostics = channel?.diagnostics()
+        val details = failureDetails(e?.message, (e as? NoRootChannel)?.suDiagnostics, serverDiagnostics)
+        return if (nonBlankLines(serverDiagnostics).any { ROOT_REQUIRED in it } || e is NoRootChannel) {
             mContext.getString(R.string.error_micap_root_required, details)
         } else {
             mContext.getString(R.string.error_mstar_capture_stopped, details)
@@ -581,9 +615,26 @@ class MtkMicapCaptureEncoder(
         private const val ABI = "armeabi-v7a" // vendor libraries on this platform are 32-bit
         private const val VENDOR_LIB_PATH = "/vendor/lib:/system/lib"
         private const val VENDOR_LIBRARY = "/vendor/lib/libmi3.so"
-        private const val MAX_SIDE = 1920
+        /** Widest output frame. The quality entries above it are frame heights of the
+         * MediaProjection method, not selectable for MI_CAP; a stored one is limited. */
+        private const val MAX_OUTPUT_WIDTH = 512
         /** Narrowest frame asked from the capture engine; the server reduces it further. */
         private const val MIN_ENGINE_WIDTH = 128
+
+        /**
+         * The lines of an error report: the message, then what the su attempt wrote and
+         * what the server wrote last. [suDiagnostics] is set when the ADB fallback failed
+         * after su: the server may have run as root there and stopped for a reason of its
+         * own, which must not be lost behind the failure of the fallback.
+         */
+        internal fun failureDetails(
+            message: String?,
+            suDiagnostics: String?,
+            serverDiagnostics: String?,
+        ): String = (listOfNotNull(message?.takeIf { it.isNotBlank() }) +
+            nonBlankLines(suDiagnostics).map { "su: $it" }.takeLast(ERROR_LINES) +
+            nonBlankLines(serverDiagnostics).takeLast(ERROR_LINES))
+            .joinToString(": ").ifEmpty { "no diagnostics" }
         private const val HEADER_BYTES = 8
         private const val START_TIMEOUT_MS = 8000L
         /** Longer than the server's own attempts to reach the port of the app. */
@@ -603,7 +654,7 @@ class MtkMicapCaptureEncoder(
             val width = screenWidth.coerceAtLeast(1)
             val height = screenHeight.coerceAtLeast(1)
             val outputWidth = (captureQuality.coerceAtLeast(2)
-                .coerceAtMost(MAX_SIDE).coerceAtMost(width) + 1) and 0x7FFFFFFE
+                .coerceAtMost(MAX_OUTPUT_WIDTH).coerceAtMost(width) + 1) and 0x7FFFFFFE
             val outputHeight = ((height.toLong() * outputWidth / width).toInt()
                 .coerceAtLeast(2) + 1) and 0x7FFFFFFE
             // The engine width is rounded up to a multiple of four.
@@ -655,6 +706,9 @@ class MtkMicapCaptureEncoder(
          * own ADB key, used when su is not available to the app.
          */
         fun isAvailable(context: Context): Boolean {
+            // Full flavor only: the Google Play build ships no server binary, so no root
+            // probe is run for it either.
+            if (!BuildConfig.HAS_MICAP_CAPTURE) return false
             sCachedAvailable?.let { return it }
             if (!Build.SUPPORTED_32_BIT_ABIS.contains(ABI) || !vendorLibraryMaybePresent()) return false
             if (sCheckStarted.compareAndSet(false, true)) {

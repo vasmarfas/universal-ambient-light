@@ -67,13 +67,6 @@
         android:supportsRtl="true"
         android:usesCleartextTraffic="true">
 
-        <!-- Флаг для "SmartAssistant" телевизоров KGZN (MStar/MediaTek): приложение с таким
-             флагом ассистент не закрывает при нажатии HOME (переключение на HDMI или другой
-             источник) и при плановой проверке памяти. Так же защищены их CastPlay и FileManager. -->
-        <meta-data
-            android:name="KgznProductFlag"
-            android:value="kgzn.flag.keep.alive" />
-
         <activity android:name=".MainActivity"
             android:launchMode="singleTop"
             android:exported="true">

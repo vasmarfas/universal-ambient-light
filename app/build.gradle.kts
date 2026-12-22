@@ -68,12 +68,20 @@ android {
         create("full") {
             dimension = "distribution"
             buildConfigField("boolean", "HAS_ACCESSIBILITY", "true")
+            // The MI_CAP capture server is built into this flavor only.
+            buildConfigField("boolean", "HAS_MICAP_CAPTURE", "true")
+            externalNativeBuild {
+                cmake {
+                    arguments("-DUA_MICAP_CAPTURE_SERVER=ON")
+                }
+            }
         }
         // Google Play: no AccessibilityService (the API is disallowed here without an
         // eligible accessibility-tool use case). Screen capture stays on MediaProjection.
         create("playstore") {
             dimension = "distribution"
             buildConfigField("boolean", "HAS_ACCESSIBILITY", "false")
+            buildConfigField("boolean", "HAS_MICAP_CAPTURE", "false")
         }
     }
 

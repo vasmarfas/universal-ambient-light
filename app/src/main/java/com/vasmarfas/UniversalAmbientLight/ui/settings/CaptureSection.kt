@@ -88,14 +88,29 @@ internal fun ColumnScope.CaptureSection(prefs: Preferences, state: SettingsScree
             var mtkAvailable by remember(localCapture) {
                 mutableStateOf(localCapture && CaptureAvailabilityMonitor.isAvailable(context))
             }
+            // MI_CAP is checked in the background, like the other hardware methods, and its
+            // result must reach the list on its own: the monitor above stops as soon as
+            // another method is available, and MI_CAP then stayed disabled.
+            var micapAvailable by remember(localCapture) {
+                mutableStateOf(localCapture && MtkMicapCaptureEncoder.isAvailable(context))
+            }
             DisposableEffect(localCapture) {
+                val micapMonitor = if (localCapture && !micapAvailable) {
+                    CaptureAvailabilityMonitor(
+                        mIsAvailable = { MtkMicapCaptureEncoder.isAvailable(context) },
+                        mOnAvailable = { micapAvailable = true },
+                    ).also { it.start() }
+                } else null
                 val monitor = if (localCapture && !mtkAvailable) {
                     CaptureAvailabilityMonitor(
                         mIsAvailable = { CaptureAvailabilityMonitor.isAvailable(context) },
                         mOnAvailable = { mtkAvailable = true },
                     ).also { it.start() }
                 } else null
-                onDispose { monitor?.stop() }
+                onDispose {
+                    monitor?.stop()
+                    micapMonitor?.stop()
+                }
             }
             ListPreference(
                 prefs = prefs,
@@ -104,7 +119,7 @@ internal fun ColumnScope.CaptureSection(prefs: Preferences, state: SettingsScree
                 entriesRes = R.array.pref_list_capture_method,
                 entryValuesRes = R.array.pref_list_capture_method_values,
                 recomposeKey = state.captureMethod to state.captureMethodRevision,
-                disabledIndices = remember(remoteCaps, mtkAvailable) {
+                disabledIndices = remember(remoteCaps, mtkAvailable, micapAvailable) {
                     val entryValues =
                         context.resources.getStringArray(R.array.pref_list_capture_method_values)
                     entryValues.indices.filter { index ->
@@ -113,7 +128,7 @@ internal fun ColumnScope.CaptureSection(prefs: Preferences, state: SettingsScree
                             value !in remoteCaps.methods
                         } else {
                             (value == "mtk_thal_capture" && !MtkThalCaptureEncoder.isAvailable()) ||
-                                (value == "mtk_micap_capture" && !MtkMicapCaptureEncoder.isAvailable(context)) ||
+                                (value == "mtk_micap_capture" && !micapAvailable) ||
                                 (value == "mstar_vss_capture" && !MStarVssCaptureEncoder.isAvailable())
                         }
                     }.toSet()

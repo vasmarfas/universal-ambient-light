@@ -29,11 +29,16 @@ set_target_properties(libmtk_aidl_capture_server.so PROPERTIES PREFIX "" SUFFIX 
 # Standalone root server for MediaTek/MStar TVs with MI_CAP capture (/dev/mik!cap).
 # Vendor libraries and headers are not shipped: the MI_CAP_* / MI_DISP_* / MI_OS_*
 # symbols are looked up in /vendor/lib/libmi3.so at start.
-add_executable(libmtk_micap_capture_server.so
-    micap_capture_server.c
-)
-target_link_libraries(libmtk_micap_capture_server.so log dl)
-set_target_properties(libmtk_micap_capture_server.so PROPERTIES PREFIX "" SUFFIX "")
+# Built for the "full" flavor only (GitHub / RuStore): app/build.gradle.kts passes
+# -DUA_MICAP_CAPTURE_SERVER=ON for it. The Google Play flavor ships without the binary.
+option(UA_MICAP_CAPTURE_SERVER "Build the MStar MI_CAP capture server" OFF)
+if(UA_MICAP_CAPTURE_SERVER)
+    add_executable(libmtk_micap_capture_server.so
+        micap_capture_server.c
+    )
+    target_link_libraries(libmtk_micap_capture_server.so log dl)
+    set_target_properties(libmtk_micap_capture_server.so PROPERTIES PREFIX "" SUFFIX "")
+endif()
 
 # Самостоятельный сервер VSS для ARM32. Фирменные библиотеки и заголовки
 # не включаются: символы MTVSS_* загружаются из /vendor/lib при запуске.

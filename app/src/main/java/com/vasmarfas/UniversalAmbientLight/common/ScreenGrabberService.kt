@@ -26,6 +26,7 @@ import androidx.annotation.RequiresApi
 import androidx.annotation.StringRes
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import com.vasmarfas.UniversalAmbientLight.BuildConfig
 import com.vasmarfas.UniversalAmbientLight.R
 import com.vasmarfas.UniversalAmbientLight.common.effect.Effect
 import com.vasmarfas.UniversalAmbientLight.common.effect.EffectConfig
@@ -1430,7 +1431,8 @@ class ScreenGrabberService : Service() {
             return
         }
 
-        if (method == "mtk_micap_capture") {
+        // Full flavor only: the Google Play build has no MI_CAP server binary.
+        if (BuildConfig.HAS_MICAP_CAPTURE && method == "mtk_micap_capture") {
             val encoder = MtkMicapCaptureEncoder(
                 applicationContext,
                 newGate(),

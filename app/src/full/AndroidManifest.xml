@@ -7,6 +7,16 @@
       BIND_ACCESSIBILITY_SERVICE service is never declared in that build.
     -->
     <application>
+        <!-- Declared in the full flavor only (GitHub / RuStore): a vendor-specific
+             workaround, like the MI_CAP capture method it was added for. -->
+
+        <!-- Флаг для "SmartAssistant" телевизоров KGZN (MStar/MediaTek): приложение с таким
+             флагом ассистент не закрывает при нажатии HOME (переключение на HDMI или другой
+             источник) и при плановой проверке памяти. Так же защищены их CastPlay и FileManager. -->
+        <meta-data
+            android:name="KgznProductFlag"
+            android:value="kgzn.flag.keep.alive" />
+
         <service
             android:name=".common.AccessibilityCaptureService"
             android:label="@string/app_name"
