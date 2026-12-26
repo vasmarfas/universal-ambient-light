@@ -8,6 +8,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
+import com.vasmarfas.UniversalAmbientLight.R
 import com.vasmarfas.UniversalAmbientLight.common.network.HyperionThread
 import com.vasmarfas.UniversalAmbientLight.common.util.AppOptions
 import com.vasmarfas.UniversalAmbientLight.common.util.ColorProcessor
@@ -33,7 +34,9 @@ import kotlin.math.roundToInt
  *     плавно гаснет и загорается снова, когда захват вернётся.
  *
  * Бинарник запускается от root через su, подгружает библиотеку вендора и пишет записи в
- * stdout; формат — в [MtkCaptureStreamReader].
+ * stdout; формат — в [MtkCaptureStreamReader]. Если su нет, вариант AIDL запускается от
+ * имени shell через собственный ADB телевизора ([MtkAdbCaptureProcess]): на части прошивок
+ * merak (TCL C7K, Android 14) политика SELinux разрешает shell вызывать ICapture.
  */
 class MtkThalCaptureEncoder(
     private val mContext: Context,
@@ -41,6 +44,7 @@ class MtkThalCaptureEncoder(
     private val mScreenWidth: Int,
     private val mScreenHeight: Int,
     private val mOptions: AppOptions,
+    private val mAdbPort: Int,
     private val onFatalError: ((String) -> Unit)? = null,
 ) : CaptureBackend {
     @Volatile
@@ -179,20 +183,39 @@ class MtkThalCaptureEncoder(
         if (mVariant == MtkFirmwareVariant.LEGACY_HIDL) grantDmaHeapAccess()
 
         val fps = max(1, mOptions.frameRate)
-        val cmd = arrayOf(
-            "su", "-c",
-            "LD_LIBRARY_PATH=/vendor/lib:/system/lib " +
-                    "${binary.absolutePath} $mCaptureWidth $mCaptureHeight $fps"
-        )
+        val overAdb = sUseAdb
 
         try {
-            mProcess = Runtime.getRuntime().exec(cmd)
-            Log.i(TAG, "Started capture: ${mCaptureWidth}x${mCaptureHeight} @ ${fps}fps")
-        } catch (e: IOException) {
+            mProcess = if (overAdb) {
+                MtkAdbCaptureProcess.start(
+                    mContext, mAdbPort, binary, mCaptureWidth, mCaptureHeight, fps
+                )
+            } else {
+                Runtime.getRuntime().exec(
+                    arrayOf(
+                        "su", "-c",
+                        "LD_LIBRARY_PATH=/vendor/lib:/system/lib " +
+                                "${binary.absolutePath} $mCaptureWidth $mCaptureHeight $fps"
+                    )
+                )
+            }
+            Log.i(
+                TAG,
+                "Started capture: ${mCaptureWidth}x${mCaptureHeight} @ ${fps}fps" +
+                        if (overAdb) " over ADB" else ""
+            )
+        } catch (e: Exception) {
             Log.e(TAG, "Failed to start capture process", e)
+            // Остановка во время подключения к ADB — не ошибка
+            val stopped = !mRunning
             mCapturing = false
             mRunning = false
-            onFatalError?.invoke("MTK THAL Capture: failed to start process")
+            if (!stopped) {
+                onFatalError?.invoke(
+                    if (overAdb) mContext.getString(R.string.error_mtk_adb_capture, e.message ?: "?")
+                    else "MTK THAL Capture: failed to start process"
+                )
+            }
             return
         }
 
@@ -256,6 +279,10 @@ class MtkThalCaptureEncoder(
         private var sCachedVariant: MtkFirmwareVariant? = null
         private val sCheckInProgress = AtomicBoolean(false)
 
+        /** su не сработал, но прошивка с AIDL-захватом: бинарник запускаем через ADB. */
+        @Volatile
+        private var sUseAdb = false
+
         /**
          * Никогда не блокирует вызывающий поток. Первый вызов запускает проверку `su` в
          * фоновом потоке и возвращает false; последующие отдают уже готовый результат.
@@ -289,6 +316,17 @@ class MtkThalCaptureEncoder(
          * этот путь проверен на своих прошивках, и поведение на них не меняется.
          */
         private fun probeVariantBlocking(): MtkFirmwareVariant {
+            val variant = probeWithSu()
+            if (variant != MtkFirmwareVariant.NONE) return variant
+            // Библиотека видна приложению и без root. Пускает ли прошивка shell к ICapture,
+            // выяснится при запуске: отказ придёт как ошибка захвата.
+            if (!File(THAL_DISPLAY_LIB_PATH).exists()) return MtkFirmwareVariant.NONE
+            Log.i(TAG, "No root, AIDL capture will be started over ADB")
+            sUseAdb = true
+            return MtkFirmwareVariant.AIDL
+        }
+
+        private fun probeWithSu(): MtkFirmwareVariant {
             return try {
                 val process = Runtime.getRuntime().exec(arrayOf("su", "-c", PROBE_COMMAND))
                 val completed = process.waitFor(AVAILABILITY_CHECK_TIMEOUT_SEC, TimeUnit.SECONDS)
@@ -317,6 +355,7 @@ class MtkThalCaptureEncoder(
     private fun readFrameLoop() {
         val process = mProcess ?: return
         val reader = MtkCaptureStreamReader(process.inputStream)
+        var started = false
 
         // stderr вычитываем параллельно: разговорчивый бинарник иначе забил бы буфер
         // трубы (64 КБ) и завис на записи — захват встал бы без единой строки в логе
@@ -332,7 +371,9 @@ class MtkThalCaptureEncoder(
 
         try {
             loop@ while (mRunning) {
-                when (val record = reader.next()) {
+                val record = reader.next()
+                started = true
+                when (record) {
                     is MtkCaptureStreamReader.Record.Header -> onHeader(record.flags)
                     is MtkCaptureStreamReader.Record.Status -> onStatus(record.code)
                     is MtkCaptureStreamReader.Record.Invalid -> {
@@ -361,8 +402,15 @@ class MtkThalCaptureEncoder(
         } catch (_: Exception) {
         }
         if (mProcess === process) mProcess = null
+        // Без root отказ прошивки виден только так: сервер вышел, не прислав заголовка
+        val refused = mRunning && !started && process is MtkAdbCaptureProcess
         mCapturing = false
         mRunning = false
+        if (refused) {
+            onFatalError?.invoke(
+                mContext.getString(R.string.error_mtk_adb_capture, "the capture server did not start")
+            )
+        }
     }
 
     private fun onHeader(flags: Int) {

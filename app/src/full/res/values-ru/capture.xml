@@ -8,7 +8,7 @@
     <item>Screencap (Root)</item>
     <item>ADB (Скриншот, ~200мс)</item>
     <item>Accessibility (Android 11+)</item>
-    <item>MTK аппаратный захват (Root)</item>
+    <item>MTK аппаратный захват (Root / ADB)</item>
     <item>MStar VSS аппаратный захват (Root)</item>
     <item>MStar MI_CAP аппаратный захват (Root)</item>
   </string-array>
@@ -30,4 +30,5 @@
   <string name="adb_grant_failed">Не удалось выдать разрешения: %1$s</string>
     <string name="error_mstar_capture_stopped">Аппаратный захват MStar остановлен: %1$s</string>
     <string name="error_micap_root_required">Аппаратному захвату MI_CAP нужен root. Выдайте приложению su или запустите ADB на телевизоре от имени root (adb tcpip 5555 при adbd с root). Подробности: %1$s</string>
+    <string name="error_mtk_adb_capture">Не удалось запустить аппаратный захват MTK через ADB. Включите отладку по USB или по сети и разрешите её этому приложению на ТВ; часть прошивок допускает такой захват только с root. Подробности: %1$s</string>
 </resources>

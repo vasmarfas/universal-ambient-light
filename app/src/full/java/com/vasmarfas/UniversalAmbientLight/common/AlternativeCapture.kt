@@ -11,7 +11,9 @@ import com.vasmarfas.UniversalAmbientLight.common.util.Preferences
 import dadb.Dadb
 
 internal object AlternativeCapture {
-    fun openScrcpyAdb(context: Context, savedPort: Int): Dadb {
+    fun openScrcpyAdb(context: Context, savedPort: Int): Dadb = openAdb(context, savedPort)
+
+    fun openAdb(context: Context, savedPort: Int): Dadb {
         val key = AdbKeyHelper.getKeyPair(context)
         val port = AdbPortResolver.resolveForDadb(context, savedPort)
         return Dadb.create("127.0.0.1", port, key).also { AdbGrants.grantTclAutoStart(context, it) }
@@ -36,7 +38,7 @@ internal object AlternativeCapture {
             "scrcpy" -> ScrcpyEncoder(context, listener, width, height, options, port, onError)
             "mstar_vss_capture" -> MStarVssCaptureEncoder(context, listener, options, onError)
             "mtk_micap_capture" -> MtkMicapCaptureEncoder(context, listener, width, height, options, onError)
-            "mtk_thal_capture" -> MtkThalCaptureEncoder(context, listener, width, height, options, onError)
+            "mtk_thal_capture" -> MtkThalCaptureEncoder(context, listener, width, height, options, port, onError)
             "screencap_shell", "screencap_root" ->
                 ScreencapEncoder(context, listener, width, height, options, method == "screencap_root", onError)
             else -> null
