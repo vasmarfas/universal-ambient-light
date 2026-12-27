@@ -71,15 +71,28 @@ class RemoteControlService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    override fun onCreate() {
-        super.onCreate()
-        // Без foreground Android через 10 секунд сам остановит сервис и поднимет ANR.
-        // Останавливаемся сразу, экран сопряжения объяснит почему
-        sBlocked = !startForegroundCompat(buildNotification(emptyList()))
-        if (sBlocked) {
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            if (mServer != null && isEnabled(this)) return START_STICKY
+            sRunning = false
             stopSelf()
-            return
+            return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_CODE_CHANGED && mServer != null) {
+            // Подключённые телефоны знают старый код сопряжения.
+            mServer?.clients?.forEach { it.channel.close() }
+            return START_STICKY
+        }
+
+        // На TCL C7K повторный старт без startForeground приводил к таймауту.
+        // Два запроса могут попасть в очередь ещё до запуска сервера.
+        sBlocked = !startForegroundCompat(buildNotification(sClients))
+        if (sBlocked || !isEnabled(this)) {
+            sRunning = false
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (mServer != null) return START_STICKY
 
         val config = RemoteHostConfig(this)
         mConfig = config
@@ -93,7 +106,7 @@ class RemoteControlService : Service() {
         } catch (e: Exception) {
             Log.e(TAG, "Cannot start remote control server", e)
             stopSelf()
-            return
+            return START_NOT_STICKY
         }
         mServer = server
         config.port = port
@@ -114,17 +127,6 @@ class RemoteControlService : Service() {
             } catch (e: IllegalStateException) {
                 Log.w(TAG, "Cannot ask capture service for status: ${e.message}")
             }
-        }
-    }
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
-        // Новый код сопряжения: уже подключённые телефоны знают старый — их отключаем
-        if (intent?.action == ACTION_CODE_CHANGED) {
-            mServer?.clients?.forEach { it.channel.close() }
         }
         return START_STICKY
     }
@@ -333,7 +335,7 @@ class RemoteControlService : Service() {
 
         /** Поднимает сервер, если доступ с телефона включён. Безопасно звать сколько угодно. */
         fun startIfEnabled(context: Context) {
-            if (!isEnabled(context)) return
+            if (sRunning || !isEnabled(context)) return
             try {
                 ContextCompat.startForegroundService(
                     context,

@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalResources
 import com.vasmarfas.UniversalAmbientLight.R
 import com.vasmarfas.UniversalAmbientLight.common.CaptureLauncher
 import com.vasmarfas.UniversalAmbientLight.common.util.AnalyticsHelper
+import com.vasmarfas.UniversalAmbientLight.common.util.DeviceProfile
 import com.vasmarfas.UniversalAmbientLight.common.util.Preferences
 import com.vasmarfas.UniversalAmbientLight.common.util.SettingsBackup
 import com.vasmarfas.UniversalAmbientLight.ui.remote.LocalRemote
@@ -117,6 +118,10 @@ internal fun rememberBackupActions(prefs: Preferences, onRestored: () -> Unit): 
                 openPicker { createFile.launch(name) }
             }
         },
-        restore = { openPicker { openFile.launch("*/*") } },
+        restore = {
+            // На TCL C7K с Android 14 запрос */* зацикливает PhotoPicker и ResolverActivity.
+            val mimeType = if (DeviceProfile.isTv(context)) SettingsBackup.MIME_TYPE else "*/*"
+            openPicker { openFile.launch(mimeType) }
+        },
     )
 }
