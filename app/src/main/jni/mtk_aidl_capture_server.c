@@ -21,7 +21,11 @@
  *   кадр:              ширина, высота, ширина * высота * 3 байта RGB
  *   статус:            0, код (1 — источник защищён)
  *
- * Запуск: mtk_aidl_capture_server <width> <height> <fps>
+ * Запуск: mtk_aidl_capture_server [--to PORT] <width> <height> <fps>
+ *
+ * С --to PORT тот же поток идёт не в stdout, а в 127.0.0.1:PORT: приложение слушает этот
+ * порт до запуска сервера через ADB, и кадры попадают в него напрямую, минуя adbd (как у
+ * micap_capture_server). Если порт не ответил, поток идёт в stdout, как без параметра.
  */
 
 #include <stdio.h>
@@ -34,6 +38,10 @@
 #include <signal.h>
 #include <poll.h>
 #include <errno.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <sys/socket.h>
 
 #define LOG_TAG "MtkAidlCapSrv"
 #ifdef __ANDROID__
@@ -83,10 +91,15 @@ typedef int (*fn_capture_window)(int, int, int, int, int, int, int, int,
 #define SECURE_RETRY_MS 500
 /* Сколько терпеть ошибки без единого кадра (защищённое состояние не считается) */
 #define ERROR_GIVE_UP_MS 5000
+/* Сколько ждать порт приложения, прежде чем писать в stdout */
+#define CONNECT_TIMEOUT_MS 1500
+#define CONNECT_RETRY_MS 50
 /* Дополнительные binder-потоки сверх основного потока пула */
 #define BINDER_EXTRA_THREADS 1
 
 static volatile sig_atomic_t g_running = 1;
+/* Куда идут кадры: stdout или сокет приложения */
+static int g_stream = STDOUT_FILENO;
 
 static void signal_handler(int sig) {
     (void)sig;
@@ -107,7 +120,7 @@ static int write_all(int fd, const void *buf, size_t len) {
 
 static int write_pair(uint32_t a, uint32_t b) {
     uint32_t pair[2] = { a, b };
-    return write_all(STDOUT_FILENO, pair, sizeof(pair));
+    return write_all(g_stream, pair, sizeof(pair));
 }
 
 /*
@@ -152,9 +165,46 @@ static int parent_gone(int timeout_ms) {
     return r > 0 && (pfd.revents & (POLLHUP | POLLERR | POLLNVAL));
 }
 
+/* Подключается к порту приложения; -1 — не вышло, остаёмся на stdout */
+static int connect_stream(int port) {
+    struct sockaddr_in address;
+    memset(&address, 0, sizeof(address));
+    address.sin_family = AF_INET;
+    address.sin_port = htons((uint16_t)port);
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    long deadline = now_ms() + CONNECT_TIMEOUT_MS;
+    for (;;) {
+        int fd = socket(AF_INET, SOCK_STREAM, 0);
+        if (fd < 0) return -1;
+        if (connect(fd, (struct sockaddr *)&address, sizeof(address)) == 0) {
+            /* Заголовок кадра уходит отдельной записью: без этого хвост кадра мог бы ждать */
+            int on = 1;
+            setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on));
+            return fd;
+        }
+        int error = errno;
+        close(fd);
+        if (error != ECONNREFUSED || now_ms() >= deadline || parent_gone(CONNECT_RETRY_MS)) {
+            return -1;
+        }
+    }
+}
+
 int main(int argc, char *argv[]) {
+    int port = 0;
+    if (argc > 2 && strcmp(argv[1], "--to") == 0) {
+        port = atoi(argv[2]);
+        if (port <= 0 || port > 65535) {
+            LOGE("Invalid port: %s", argv[2]);
+            return 1;
+        }
+        /* Дальше параметры стоят на обычных местах */
+        argv[2] = argv[0];
+        argv += 2;
+        argc -= 2;
+    }
     if (argc < 4) {
-        LOGE("Usage: %s <width> <height> <fps>", argv[0]);
+        LOGE("Usage: %s [--to PORT] <width> <height> <fps>", argv[0]);
         return 1;
     }
 
@@ -214,6 +264,16 @@ int main(int argc, char *argv[]) {
         LOGE("malloc failed");
         free(rgba); free(rgb); dlclose(lib);
         return 6;
+    }
+
+    if (port > 0) {
+        int direct = connect_stream(port);
+        if (direct >= 0) {
+            g_stream = direct;
+            LOGI("Frames go to port %d", port);
+        } else {
+            LOGI("Port %d did not answer, frames go to stdout", port);
+        }
     }
 
     if (write_pair(STATUS_MAGIC, 0) < 0) {
@@ -276,7 +336,7 @@ int main(int argc, char *argv[]) {
         }
 
         if (write_pair((uint32_t)out_w, (uint32_t)out_h) < 0) break;
-        if (write_all(STDOUT_FILENO, rgb, rgb_size) < 0) break;
+        if (write_all(g_stream, rgb, rgb_size) < 0) break;
 
         /* Выдерживаем заданную частоту кадров */
         long sleep_ms = frame_interval_ms - (now_ms() - start);

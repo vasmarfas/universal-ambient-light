@@ -16,4 +16,14 @@ class MtkAdbCaptureProcessTest {
             )
         }
     }
+
+    @Test
+    fun `with a port the frames go to the app past ADB`() {
+        assertEquals(
+            "chmod 700 /data/local/tmp/ual_mtk_aidl_capture_server && " +
+                "LD_LIBRARY_PATH=/vendor/lib:/system/lib " +
+                "/data/local/tmp/ual_mtk_aidl_capture_server --to 40123 256 144 30 2>/dev/null",
+            MtkAdbCaptureProcess.serverCommand(256, 144, 30, 40123)
+        )
+    }
 }

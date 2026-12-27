@@ -10,6 +10,9 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -18,14 +21,18 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * Служба `exec:` вместо `shell:`: она отдаёт двоичный поток без изменений, а `shell:` может
  * идти через терминал, который преобразует переводы строк.
+ * Сами кадры идут мимо ADB, в локальный порт приложения: adbd и для `exec:` заводит
+ * терминал, и большие кадры через него не успевают: на TCL C7K во время 4K60 захват
+ * 512x288 давал около 11 к/с, напрямую — около 22. Если порт не сработал, сервер пишет в поток ADB.
  * Сервер завершается сам, когда поток закрыт (следит за своим stdin).
  */
 internal class MtkAdbCaptureProcess private constructor(
     private val mDadb: Dadb,
     private val mStream: AdbStream,
+    private val mSocket: Socket?,
 ) : java.lang.Process() {
     private val mClosed = AtomicBoolean(false)
-    private val mInput = mStream.source.inputStream()
+    private val mInput = mSocket?.getInputStream() ?: mStream.source.inputStream()
 
     override fun getInputStream(): InputStream = mInput
 
@@ -42,7 +49,7 @@ internal class MtkAdbCaptureProcess private constructor(
     override fun destroy() {
         if (!mClosed.compareAndSet(false, true)) return
         // Остановка приходит и с главного потока, где запись в сокет запрещена
-        Thread({ closeQuietly(mStream, mDadb) }, "mtk-adb-close").start()
+        Thread({ closeQuietly(mSocket, mStream, mDadb) }, "mtk-adb-close").start()
     }
 
     companion object {
@@ -51,9 +58,16 @@ internal class MtkAdbCaptureProcess private constructor(
         // Из каталога приложения shell запускать бинарник не может
         private const val REMOTE_PATH = "/data/local/tmp/ual_mtk_aidl_capture_server"
 
-        internal fun serverCommand(width: Int, height: Int, fps: Int): String =
+        private const val LOOPBACK = "127.0.0.1"
+        private const val DIRECT_CONNECT_TIMEOUT_MS = 3000
+        // Небольшой буфер, чтобы в нём не копились устаревшие кадры
+        private const val DIRECT_BUFFER_BYTES = 64 * 1024
+
+        /** С [streamPort] кадры уходят в этот порт приложения, иначе — в поток ADB. */
+        internal fun serverCommand(width: Int, height: Int, fps: Int, streamPort: Int = 0): String =
             "chmod 700 $REMOTE_PATH && LD_LIBRARY_PATH=/vendor/lib:/system/lib " +
-                "$REMOTE_PATH $width $height $fps 2>/dev/null"
+                "$REMOTE_PATH " + (if (streamPort > 0) "--to $streamPort " else "") +
+                "$width $height $fps 2>/dev/null"
 
         /** Блокирует: подключается к ADB, копирует [binary] и запускает его. */
         fun start(
@@ -70,17 +84,43 @@ internal class MtkAdbCaptureProcess private constructor(
                 // а удалить можно
                 dadb.shell("rm -f $REMOTE_PATH")
                 dadb.push(binary, REMOTE_PATH)
-                return MtkAdbCaptureProcess(dadb, dadb.open("exec:" + serverCommand(width, height, fps)))
+                return openServer(dadb, width, height, fps)
             } catch (e: Exception) {
                 closeQuietly(dadb)
                 throw if (e is IOException) e else IOException(e.message, e)
             }
         }
 
-        private fun closeQuietly(vararg closeables: AutoCloseable) {
+        private fun openServer(dadb: Dadb, width: Int, height: Int, fps: Int): MtkAdbCaptureProcess {
+            val listener = try {
+                ServerSocket().apply {
+                    receiveBufferSize = DIRECT_BUFFER_BYTES
+                    bind(InetSocketAddress(LOOPBACK, 0), 1)
+                    soTimeout = DIRECT_CONNECT_TIMEOUT_MS
+                }
+            } catch (e: IOException) {
+                Log.w(TAG, "Cannot listen on loopback, frames come through ADB: ${e.message}")
+                null
+            }
+            // Принимается одно соединение, после него порт закрывается
+            return listener.use {
+                val port = listener?.localPort ?: 0
+                val stream = dadb.open("exec:" + serverCommand(width, height, fps, port))
+                val socket = try {
+                    listener?.accept()
+                } catch (e: IOException) {
+                    Log.w(TAG, "No connection to port $port, frames come through ADB: ${e.message}")
+                    null
+                }
+                if (socket != null) Log.i(TAG, "Frames come to port $port")
+                MtkAdbCaptureProcess(dadb, stream, socket)
+            }
+        }
+
+        private fun closeQuietly(vararg closeables: AutoCloseable?) {
             for (c in closeables) {
                 try {
-                    c.close()
+                    c?.close()
                 } catch (e: Exception) {
                     Log.d(TAG, "Close failed: ${e.message}")
                 }
