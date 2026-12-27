@@ -49,6 +49,7 @@ object AdbPortResolver {
                 try {
                     Thread.sleep(TCPIP_WAIT_STEP_MS)
                 } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
                     return savedPort
                 }
             }
@@ -69,7 +70,10 @@ object AdbPortResolver {
             val mgr = AppAdbConnectionManager.getInstance(context)
             if (!mgr.isConnected) {
                 val auto = try {
-                    mgr.autoConnect(context, 8000)
+                    discoverAdb { mgr.autoConnect(context, 8000) }
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return false
                 } catch (e: Throwable) {
                     Log.w(TAG, "TLS autoConnect failed (paired?): ${e.message}")
                     false

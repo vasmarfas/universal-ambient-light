@@ -27,18 +27,20 @@ object AdbAutoPair {
     fun run(context: Context, timeoutMs: Long = 90_000L): Result {
         if (!AccessibilityCaptureService.isAvailable()) return Result.NeedsAccessibility
 
+        var host: String? = null
+        var port = -1
+        var code: String? = null
         AccessibilityCaptureService.startPairingWatch()
         try {
             val deadline = System.currentTimeMillis() + timeoutMs
-            var host: String? = null
-            var port = -1
 
             while (System.currentTimeMillis() < deadline) {
+                if (Thread.currentThread().isInterrupted) throw InterruptedException()
                 // Опрашиваем текущий экран настроек: читаем код либо шагаем вперёд по
                 // «Отладка по Wi-Fi» → «Подключение с помощью кода» (статичные экраны событий не шлют).
                 AccessibilityCaptureService.scanActiveWindow()
 
-                val code = AccessibilityCaptureService.detectedPairingCode()
+                code = AccessibilityCaptureService.detectedPairingCode()
 
                 if (port <= 0) {
                     val svc = AdbMdns.discover(context, AdbMdns.TLS_PAIRING, 2500)
@@ -48,31 +50,30 @@ object AdbAutoPair {
                     }
                 }
 
-                if (code != null && port > 0) {
-                    val mgr = AppAdbConnectionManager.getInstance(context)
-                    val pairHost = host ?: "127.0.0.1"
-                    val ok = try {
-                        mgr.pair(pairHost, port, code)
-                    } catch (e: Throwable) {
-                        Log.w(TAG, "pair failed: ${e.message}")
-                        return Result.Failed(e.message ?: "pair error")
-                    }
-                    if (!ok) return Result.Failed("pairing rejected")
-                    // Сразу поднимаем рабочее соединение (best-effort).
-                    try {
-                        mgr.autoConnect(context, 8000)
-                    } catch (_: Throwable) {
-                        // Сопряжение уже удалось — это лишь попытка сразу поднять
-                        // рабочее соединение, её провал не отменяет успех.
-                    }
-                    return Result.Paired
-                }
-
+                if (code != null && port > 0) break
                 Thread.sleep(400)
             }
-            return Result.Timeout
         } finally {
             AccessibilityCaptureService.stopPairingWatch()
         }
+
+        if (code == null || port <= 0) return Result.Timeout
+        if (Thread.currentThread().isInterrupted) throw InterruptedException()
+        val mgr = AppAdbConnectionManager.getInstance(context)
+        val pairHost = host ?: "127.0.0.1"
+        val ok = try {
+            mgr.pair(pairHost, port, code)
+        } catch (e: Throwable) {
+            Log.w(TAG, "pair failed: ${e.message}")
+            return Result.Failed(e.message ?: "pair error")
+        }
+        if (!ok) return Result.Failed("pairing rejected")
+        if (Thread.currentThread().isInterrupted) throw InterruptedException()
+        try {
+            mgr.autoConnect(context, 8000)
+        } catch (_: Throwable) {
+            // Сопряжение уже удалось, соединение можно поднять при первом захвате.
+        }
+        return Result.Paired
     }
 }

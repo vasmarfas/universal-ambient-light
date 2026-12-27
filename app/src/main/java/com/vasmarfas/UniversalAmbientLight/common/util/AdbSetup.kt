@@ -39,9 +39,15 @@ object AdbSetup {
         sdkInt = Build.VERSION.SDK_INT
     )
 
+    private fun commandConnection(context: Context, port: Int): Dadb =
+        Dadb.create(
+            "127.0.0.1", port, AdbKeyHelper.getKeyPair(context),
+            connectTimeout = CONNECT_TIMEOUT_MS.toInt(), socketTimeout = 15_000
+        )
+
     /** Старый путь с RSA-ключом: Android 10 и ниже либо после `adb tcpip 5555`. */
     fun legacyConnect(context: Context, port: Int): Outcome = try {
-        Dadb.create("127.0.0.1", port, AdbKeyHelper.getKeyPair(context)).use { it.shell("echo ok") }
+        commandConnection(context, port).use { it.shell("echo ok") }
         Outcome(true, context.getString(R.string.adb_test_success))
     } catch (e: Throwable) {
         Outcome(false, context.getString(R.string.adb_test_failed, e.message ?: "?"))
@@ -54,12 +60,17 @@ object AdbSetup {
             val mgr = AppAdbConnectionManager.getInstance(context)
             if (!mgr.isConnected) {
                 val auto = try {
-                    mgr.autoConnect(context, CONNECT_TIMEOUT_MS)
+                    discoverAdb { mgr.autoConnect(context, CONNECT_TIMEOUT_MS) }
                 } catch (e: AdbPairingRequiredException) {
                     throw e
-                } catch (_: Exception) {
+                } catch (e: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw e
+                } catch (_: IOException) {
+                    // Если mDNS недоступен, пробуем порт из настроек.
                     false
                 }
+                if (Thread.currentThread().isInterrupted) throw InterruptedException()
                 if (!auto && port > 0) mgr.connect("127.0.0.1", port)
             }
             if (mgr.isConnected) {
@@ -97,6 +108,7 @@ object AdbSetup {
             if (!mgr.pair(pairHost, pairPort, code)) {
                 return Outcome(false, context.getString(R.string.adb_pair_failed, "?"))
             }
+            if (Thread.currentThread().isInterrupted) throw InterruptedException()
             try {
                 mgr.autoConnect(context, CONNECT_TIMEOUT_MS)
             } catch (_: Throwable) {
@@ -112,7 +124,16 @@ object AdbSetup {
     fun shell(context: Context, command: String): String {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val mgr = AppAdbConnectionManager.getInstance(context)
-            if (mgr.isConnected || mgr.autoConnect(context, CONNECT_TIMEOUT_MS)) {
+            val connected = try {
+                mgr.isConnected || discoverAdb { mgr.autoConnect(context, CONNECT_TIMEOUT_MS) }
+            } catch (e: AdbPairingRequiredException) {
+                throw e
+            } catch (_: IOException) {
+                // На ТВ с обычным tcpip беспроводной сервис может быть недоступен.
+                false
+            }
+            if (Thread.currentThread().isInterrupted) throw InterruptedException()
+            if (connected) {
                 val stream = mgr.openStream("shell:$command")
                 return try {
                     readToEnd(stream)
@@ -128,7 +149,8 @@ object AdbSetup {
         // Android 10 и ниже, а также Android 11+ после `adb tcpip`: RSA-путь через dadb
         val port = Preferences(context).getString(R.string.pref_key_adb_port, "5555")
             ?.toIntOrNull() ?: 5555
-        return Dadb.create("127.0.0.1", port, AdbKeyHelper.getKeyPair(context)).use {
+        return commandConnection(context, port).use {
+            if (Thread.currentThread().isInterrupted) throw InterruptedException()
             it.shell(command).allOutput
         }
     }
@@ -141,7 +163,7 @@ object AdbSetup {
     fun openShell(context: Context, command: String): Shell {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val mgr = AppAdbConnectionManager.getInstance(context)
-            if (mgr.isConnected || mgr.autoConnect(context, CONNECT_TIMEOUT_MS)) {
+            if (mgr.isConnected || discoverAdb { mgr.autoConnect(context, CONNECT_TIMEOUT_MS) }) {
                 val stream = mgr.openStream("shell:$command")
                 return object : Shell {
                     override val input: InputStream = stream.openInputStream()

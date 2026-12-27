@@ -90,6 +90,9 @@ object AdbMdns {
             nsd.discoverServices(serviceType, NsdManager.PROTOCOL_DNS_SD, discoveryListener)
             latch.await(timeoutMs, TimeUnit.MILLISECONDS)
             result.get()
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            null
         } catch (e: Exception) {
             Log.w(TAG, "discover error: ${e.message}")
             null

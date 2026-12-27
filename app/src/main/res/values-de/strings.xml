@@ -3,4 +3,5 @@
   <string name="hyperion_network_notice">Hyperion sendet Bildschirm- oder Kamerabilder unverschlüsselt an den eingestellten Server. Verwende ein vertrauenswürdiges Netzwerk.</string>
   <string name="pref_title_battery_settings">Akkuoptimierung</string>
   <string name="pref_summary_battery_settings">Hintergrundaktivität in den Android-Einstellungen verwalten</string>
+  <string name="adb_action_timeout">ADB hat nicht geantwortet. Prüfe die Verbindung und versuche es erneut.</string>
 </resources>

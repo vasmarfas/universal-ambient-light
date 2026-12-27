@@ -3,4 +3,5 @@
   <string name="hyperion_network_notice">يرسل Hyperion صور الشاشة أو الكاميرا إلى الخادم المحدد دون تشفير. استخدم شبكة موثوقة.</string>
   <string name="pref_title_battery_settings">تحسين البطارية</string>
   <string name="pref_summary_battery_settings">فتح إعدادات Android لإدارة النشاط في الخلفية</string>
+  <string name="adb_action_timeout">لم يستجب ADB. تحقق من الاتصال وحاول مرة أخرى.</string>
 </resources>

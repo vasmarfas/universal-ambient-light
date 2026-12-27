@@ -37,26 +37,27 @@ internal object AdbGrants {
                 add("pm grant $pkg android.permission.POST_NOTIFICATIONS")
             }
         }
-        var lastError: Throwable? = null
-        for (command in commands) {
-            try {
-                val output = AdbSetup.shell(context, command).trim()
-                if (output.isNotEmpty()) Log.i(TAG, "$command -> $output")
-            } catch (e: AdbPairingRequiredException) {
-                return Outcome(false, context.getString(R.string.error_adb_pairing_required))
-            } catch (e: Throwable) {
-                // Команды независимы: без deviceidle на урезанной прошивке остальные всё
-                // равно нужны. Что в итоге выдано, решает проверка ниже, а не вывод команд
-                Log.w(TAG, "$command failed: ${e.message}")
-                lastError = e
-            }
+        // Один вызов ADB на весь список. Иначе на ТВ без mDNS каждая команда
+        // заново ждёт обнаружения сервиса. Отказ одной операции не мешает остальным.
+        val error = try {
+            val output = AdbSetup.shell(context, commands.joinToString("; ")).trim()
+            if (output.isNotEmpty()) Log.i(TAG, "Permission grants: $output")
+            null
+        } catch (e: AdbPairingRequiredException) {
+            return Outcome(false, context.getString(R.string.error_adb_pairing_required))
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw e
+        } catch (e: Exception) {
+            // После обрыва ADB часть команд могла успеть выполниться.
+            Log.w(TAG, "Permission grants failed", e)
+            e
         }
         val missing = buildList {
             if (!PermissionHelper.hasProjectMediaPermission(context)) add("PROJECT_MEDIA")
             if (!PermissionHelper.canDrawOverlays(context)) add("SYSTEM_ALERT_WINDOW")
             if (!PermissionHelper.isIgnoringBatteryOptimizations(context)) add("deviceidle")
         }
-        val error = lastError
         return when {
             missing.isEmpty() -> Outcome(true, context.getString(R.string.adb_grant_success))
             // Не выдано ничего и была ошибка, дело в самом ADB, а не в прошивке

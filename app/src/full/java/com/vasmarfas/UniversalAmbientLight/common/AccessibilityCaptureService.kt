@@ -228,6 +228,7 @@ class AccessibilityCaptureService : AccessibilityService() {
         fun consumeAutoPairPending(): Boolean {
             val v = autoPairPending
             autoPairPending = false
+            returnRequestedAt = 0L
             return v
         }
 

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.widget.Toast
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,7 +28,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -35,12 +40,20 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.vasmarfas.UniversalAmbientLight.common.AccessibilityCaptureService
+import com.vasmarfas.UniversalAmbientLight.common.remote.RemoteClient
 import com.vasmarfas.UniversalAmbientLight.common.util.AdbSetup
 import com.vasmarfas.UniversalAmbientLight.common.util.openAccessibilitySettings
 import com.vasmarfas.UniversalAmbientLight.R
+import com.vasmarfas.UniversalAmbientLight.ui.components.focusHighlight
+import kotlinx.coroutines.async
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withTimeoutOrNull
+
+private const val ADB_ACTION_TIMEOUT_MS = 30_000L
 
 /**
  * Диалог сопряжения и подключения по беспроводному ADB (Android 11+). С телефона в режиме
@@ -69,7 +82,7 @@ fun AdbPairingDialog(
 
     fun refreshInfo() {
         scope.launch {
-            info = withContext(Dispatchers.IO) { runCatching { actions.status() }.getOrNull() }
+            info = runInterruptible(Dispatchers.IO) { runCatching { actions.status() }.getOrNull() }
         }
     }
 
@@ -97,12 +110,40 @@ fun AdbPairingDialog(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    fun run(block: () -> AdbSetup.Outcome, after: (AdbSetup.Outcome) -> Unit = {}) {
+    fun dismiss() {
+        scope.coroutineContext.cancelChildren()
+        if (!actions.isRemote) AccessibilityCaptureService.consumeAutoPairPending()
+        onDismiss()
+    }
+
+    fun run(
+        block: () -> AdbSetup.Outcome,
+        timeoutMs: Long = ADB_ACTION_TIMEOUT_MS,
+        after: (AdbSetup.Outcome) -> Unit = {},
+    ) {
+        if (testing) return
         testing = true
         status = null
+        // Ограничиваем ожидание отдельно от вызова ADB. Чтение из сокета может
+        // не реагировать на interrupt и задержать выход из withTimeoutOrNull.
+        val request = scope.async(Dispatchers.IO) {
+            try {
+                runInterruptible(block = block)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Локальный ADB и пульт по-разному сообщают об ошибках подключения и прав.
+                AdbSetup.Outcome(false, e.message ?: e.javaClass.simpleName)
+            }
+        }
         scope.launch {
-            val outcome = withContext(Dispatchers.IO) { block() }
-            testing = false
+            val outcome = try {
+                withTimeoutOrNull(timeoutMs) { request.await() }
+                    ?: AdbSetup.Outcome(false, context.getString(R.string.adb_action_timeout))
+            } finally {
+                request.cancel()
+                testing = false
+            }
             succeeded = outcome.success
             status = outcome.message
             refreshInfo()
@@ -112,7 +153,7 @@ fun AdbPairingDialog(
 
     fun open(block: () -> Boolean, failMessage: Int) {
         scope.launch {
-            val opened = withContext(Dispatchers.IO) { runCatching(block).getOrDefault(false) }
+            val opened = runInterruptible(Dispatchers.IO) { runCatching(block).getOrDefault(false) }
             if (!opened) Toast.makeText(context, failMessage, Toast.LENGTH_LONG).show()
         }
     }
@@ -138,8 +179,10 @@ fun AdbPairingDialog(
             ).show()
             return
         }
-        local?.openWirelessDebugging()
-        run({ actions.autoPair() }) { outcome ->
+        run({
+            local?.openWirelessDebugging()
+            actions.autoPair()
+        }, timeoutMs = RemoteClient.LONG_TIMEOUT_MS) { outcome ->
             Toast.makeText(context, outcome.message, Toast.LENGTH_LONG).show()
             if (outcome.success && local != null) {
                 // Сопряжение шло поверх экрана настроек системы — возвращаем приложение
@@ -184,12 +227,13 @@ fun AdbPairingDialog(
     val sdkInt = info?.sdkInt ?: Build.VERSION.SDK_INT
 
     AlertDialog(
-        onDismissRequest = { if (!testing) onDismiss() },
+        onDismissRequest = ::dismiss,
         title = { Text(stringResource(R.string.adb_pair_title)) },
         text = {
             Column {
                 Column(
                     modifier = Modifier
+                        .weight(1f, fill = false)
                         .heightIn(max = 340.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
@@ -295,6 +339,7 @@ fun AdbPairingDialog(
                         // Ручной ввод спрятан под спойлер, чтобы не мешать навигации с пульта.
                         // С телефона ручной ввод — основной путь, поэтому там он раскрыт сразу.
                         TextButton(
+                            enabled = !testing,
                             onClick = { manualExpanded = !manualExpanded },
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -408,8 +453,20 @@ fun AdbPairingDialog(
             }
         },
         dismissButton = {
-            TextButton(enabled = !testing, onClick = onDismiss) {
-                Text(stringResource(R.string.scanner_cancel))
+            val closeFocus = remember { FocusRequester() }
+            val interaction = remember { MutableInteractionSource() }
+            val inputMode = LocalInputModeManager.current
+            LaunchedEffect(testing, status) {
+                if ((testing || status != null) && inputMode.inputMode == InputMode.Keyboard) {
+                    runCatching { closeFocus.requestFocus() }
+                }
+            }
+            TextButton(
+                modifier = Modifier.focusRequester(closeFocus).focusHighlight(interaction),
+                interactionSource = interaction,
+                onClick = ::dismiss
+            ) {
+                Text(stringResource(if (testing) R.string.scanner_cancel else R.string.action_close))
             }
         }
     )

@@ -3,4 +3,5 @@
   <string name="hyperion_network_notice">Hyperion sender skjermbilder eller kamerabilder ukryptert til den valgte serveren. Bruk et pålitelig nettverk.</string>
   <string name="pref_title_battery_settings">Batterioptimalisering</string>
   <string name="pref_summary_battery_settings">Administrer bakgrunnsaktivitet i Android-innstillingene</string>
+  <string name="adb_action_timeout">ADB svarte ikke. Kontroller tilkoblingen og prøv igjen.</string>
 </resources>

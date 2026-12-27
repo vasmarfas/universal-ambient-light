@@ -144,6 +144,7 @@
   <string name="adb_pair_instruction">При первом подключении ТВ покажет диалог «Разрешить отладку по Wi-Fi?» — нажмите Разрешить на экране ТВ. Убедитесь, что в настройках разработчика включена Отладка по Wi-Fi.</string>
   <string name="adb_test_success">Подключено! Ключ ADB авторизован.</string>
   <string name="adb_test_failed">Ошибка подключения: %s\n\nУбедитесь, что включена Отладка по Wi-Fi, и разрешите подключение на экране ТВ.</string>
+  <string name="adb_action_timeout">Нет ответа от ADB. Проверьте подключение и повторите попытку.</string>
   <string name="adb_status_label">Настройки разработчика: %1$s\nADB: %2$s</string>
   <string name="adb_status_on">ВКЛ</string>
   <string name="adb_status_off">ВЫКЛ</string>

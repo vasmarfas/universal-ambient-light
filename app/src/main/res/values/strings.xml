@@ -161,6 +161,7 @@
   <string name="adb_pair_failed">Pairing failed: %1$s</string>
   <string name="adb_test_success">Connected! ADB key authorized.</string>
   <string name="adb_test_failed">Connection failed: %s\n\nMake sure Wireless Debugging is enabled and accept the dialog on the TV.</string>
+  <string name="adb_action_timeout">ADB did not respond. Check the connection and try again.</string>
   <string name="adb_status_label">Developer options: %1$s\nADB: %2$s</string>
   <string name="adb_legacy_title">Android 10 and older</string>
   <string name="adb_legacy_btn">Connect (legacy, no pairing)</string>
