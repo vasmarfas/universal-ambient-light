@@ -18,7 +18,6 @@ class MtkThalCaptureSizeTest {
 
     @Test
     fun `a stored capture quality above 512 is limited to 512`() {
-        // These entries are greyed out for this method, but may have been stored earlier
         assertEquals(512 to 288, aidl(720))
         assertEquals(512 to 288, aidl(2160))
     }
@@ -41,7 +40,8 @@ class MtkThalCaptureSizeTest {
             assertEquals(
                 426 to 240,
                 MtkThalCaptureEncoder.computeCaptureSize(
-                    MtkFirmwareVariant.LEGACY_HIDL, 1920, 1080, quality)
+                    MtkFirmwareVariant.LEGACY_HIDL, 1920, 1080, quality
+                )
             )
         }
     }

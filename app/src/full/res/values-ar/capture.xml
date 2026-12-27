@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="error_mtk_adb_capture">تعذّر بدء التقاط الشاشة باستخدام MTK عبر ADB. اسمح بتصحيح الأخطاء على التلفزيون. تتطلب بعض إصدارات البرنامج الثابت صلاحيات root. %1$s</string>
+    <string name="error_mtk_capture_stopped">توقف التقاط الشاشة باستخدام عتاد MTK. %1$s</string>
+</resources>

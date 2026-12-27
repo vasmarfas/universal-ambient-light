@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="error_mtk_adb_capture">De schermopname met MTK via ADB kon niet worden gestart. Sta foutopsporing op de tv toe. Voor sommige firmwareversies is roottoegang vereist. %1$s</string>
+    <string name="error_mtk_capture_stopped">De schermopname met MTK-hardware is gestopt. %1$s</string>
+</resources>

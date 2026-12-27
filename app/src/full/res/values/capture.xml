@@ -30,5 +30,6 @@
   <string name="adb_grant_failed">Could not grant permissions: %1$s</string>
     <string name="error_mstar_capture_stopped">MStar hardware capture stopped: %1$s</string>
     <string name="error_micap_root_required">MI_CAP hardware capture needs root. Grant su to the app, or run ADB as root on the TV (adb tcpip 5555 on a rooted adbd). Details: %1$s</string>
-    <string name="error_mtk_adb_capture">MTK hardware capture could not start over ADB. Turn on USB or network debugging and allow this app on the TV; some firmwares allow this capture only with root. Details: %1$s</string>
+    <string name="error_mtk_adb_capture">Could not start MTK capture over ADB. Allow debugging on the TV. Some firmware versions require root. %1$s</string>
+    <string name="error_mtk_capture_stopped">MTK hardware capture stopped. %1$s</string>
 </resources>

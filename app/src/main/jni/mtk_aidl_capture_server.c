@@ -1,5 +1,5 @@
 /*
- * mtk_aidl_capture_server — отдельный root-бинарник для аппаратного захвата экрана на
+ * Отдельный процесс для аппаратного захвата экрана на
  * MediaTek с AIDL-сервисом vendor.mediatek.hardware.capture.ICapture (платформа merak:
  * TCL C6K, C8L и другие на Android 14), где нет libthal_capture.so.
  *
@@ -12,7 +12,7 @@
  * в захвате. Мы это не обходим: сообщаем приложению статусом и ждём, пока защита снимется.
  *
  * Требуется:
- *   - root-доступ (su)
+ *   - доступ к ICapture от root или shell
  *   - LD_LIBRARY_PATH=/vendor/lib:/system/lib
  *   - 32-битный бинарник ARM (armeabi-v7a) — все библиотеки вендора 32-битные
  *
@@ -89,6 +89,7 @@ typedef int (*fn_capture_window)(int, int, int, int, int, int, int, int,
 
 /* Как часто пробовать снова, пока источник защищён */
 #define SECURE_RETRY_MS 500
+#define SECURE_STATUS_MS 5000
 /* Сколько терпеть ошибки без единого кадра (защищённое состояние не считается) */
 #define ERROR_GIVE_UP_MS 5000
 /* Сколько ждать порт приложения, прежде чем писать в stdout */
@@ -152,10 +153,10 @@ static int start_binder_thread_pool(void) {
     return 0;
 }
 
-static long now_ms(void) {
+static int64_t now_ms(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
-    return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000L;
 }
 
 /* Спим, но просыпаемся раньше, если приложение закрыло трубу */
@@ -165,14 +166,14 @@ static int parent_gone(int timeout_ms) {
     return r > 0 && (pfd.revents & (POLLHUP | POLLERR | POLLNVAL));
 }
 
-/* Подключается к порту приложения; -1 — не вышло, остаёмся на stdout */
+/* При отказе подключения остаёмся на stdout. */
 static int connect_stream(int port) {
     struct sockaddr_in address;
     memset(&address, 0, sizeof(address));
     address.sin_family = AF_INET;
     address.sin_port = htons((uint16_t)port);
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    long deadline = now_ms() + CONNECT_TIMEOUT_MS;
+    int64_t deadline = now_ms() + CONNECT_TIMEOUT_MS;
     for (;;) {
         int fd = socket(AF_INET, SOCK_STREAM, 0);
         if (fd < 0) return -1;
@@ -285,21 +286,22 @@ int main(int argc, char *argv[]) {
     LOGI("Capture started: output %dx%d @ %d fps", out_w, out_h, fps);
 
     const long frame_interval_ms = 1000L / fps;
-    int secure = 0;
-    long error_since = -1;   /* начало серии ошибок, -1 — ошибок нет */
+    int64_t secure_since = -1;
+    int64_t error_since = -1;
     int exit_code = 0;
 
     while (g_running) {
-        long start = now_ms();
+        int64_t start = now_ms();
 
         unsigned io_size = (unsigned)rgba_size;
         int ret = capture(CAPTURE_TYPE_VIDEO_AND_OSD, 0, 0, CAP_W, CAP_H,
                           CAPTURE_FORMAT_RGBA, out_w, out_h, rgba, rgba_size, &io_size);
 
         if (ret == CAPTURE_RET_SECURE) {
-            if (!secure) {
-                secure = 1;
-                LOGI("Source is secure, waiting");
+            if (secure_since < 0) LOGI("Source is secure, waiting");
+            /* При передаче по ADB молчание дольше таймаута чтения закроет поток. */
+            if (secure_since < 0 || start - secure_since >= SECURE_STATUS_MS) {
+                secure_since = start;
                 if (write_pair(0, STATUS_SECURE) < 0) break;
             }
             /* Защищённое состояние — не ошибка: серию ошибок сбрасываем */
@@ -309,7 +311,7 @@ int main(int argc, char *argv[]) {
         }
 
         if (ret != 0 || io_size != (unsigned)rgba_size) {
-            long now = now_ms();
+            int64_t now = now_ms();
             if (error_since < 0) {
                 error_since = now;
                 LOGI("Capture failed (ret=%d, size=%u), retrying", ret, io_size);
@@ -323,9 +325,9 @@ int main(int argc, char *argv[]) {
             continue;
         }
 
-        if (secure) LOGI("Source is no longer secure, resuming");
+        if (secure_since >= 0) LOGI("Source is no longer secure, resuming");
         if (error_since >= 0) LOGI("Capture recovered");
-        secure = 0;
+        secure_since = -1;
         error_since = -1;
 
         /* RGBA → RGB: отбрасываем альфу */
@@ -339,7 +341,7 @@ int main(int argc, char *argv[]) {
         if (write_all(g_stream, rgb, rgb_size) < 0) break;
 
         /* Выдерживаем заданную частоту кадров */
-        long sleep_ms = frame_interval_ms - (now_ms() - start);
+        int64_t sleep_ms = frame_interval_ms - (now_ms() - start);
         if (parent_gone(sleep_ms > 0 ? (int)sleep_ms : 0)) break;
     }
 

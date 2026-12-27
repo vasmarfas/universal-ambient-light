@@ -30,5 +30,6 @@
   <string name="adb_grant_failed">Не удалось выдать разрешения: %1$s</string>
     <string name="error_mstar_capture_stopped">Аппаратный захват MStar остановлен: %1$s</string>
     <string name="error_micap_root_required">Аппаратному захвату MI_CAP нужен root. Выдайте приложению su или запустите ADB на телевизоре от имени root (adb tcpip 5555 при adbd с root). Подробности: %1$s</string>
-    <string name="error_mtk_adb_capture">Не удалось запустить аппаратный захват MTK через ADB. Включите отладку по USB или по сети и разрешите её этому приложению на ТВ; часть прошивок допускает такой захват только с root. Подробности: %1$s</string>
+    <string name="error_mtk_adb_capture">Не удалось запустить захват MTK через ADB. Разрешите отладку на ТВ. На некоторых прошивках нужен root. %1$s</string>
+    <string name="error_mtk_capture_stopped">Аппаратный захват MTK остановлен. %1$s</string>
 </resources>

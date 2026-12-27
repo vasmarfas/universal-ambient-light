@@ -10,9 +10,11 @@ import com.vasmarfas.UniversalAmbientLight.common.util.Preferences
 import dadb.Dadb
 
 internal object AlternativeCapture {
-    fun openScrcpyAdb(context: Context, savedPort: Int): Dadb {
+    fun openAdb(context: Context, savedPort: Int, timeoutMs: Int = 0): Dadb {
+        val key = AdbKeyHelper.getKeyPair(context)
         val port = AdbPortResolver.resolveForDadb(context, savedPort)
-        return Dadb.create("127.0.0.1", port, AdbKeyHelper.getKeyPair(context))
+        if (Thread.currentThread().isInterrupted) throw InterruptedException()
+        return Dadb.create("127.0.0.1", port, key, connectTimeout = timeoutMs, socketTimeout = timeoutMs)
     }
 
     fun create(
@@ -33,6 +35,7 @@ internal object AlternativeCapture {
         }
     }
 
+    val adbMethods = setOf("adb_local", "adb_stream", "scrcpy")
     val hardwareChecks = emptyMap<String, (Context, Boolean) -> Boolean>()
     val qualityLimits = emptyMap<String, Int>()
 

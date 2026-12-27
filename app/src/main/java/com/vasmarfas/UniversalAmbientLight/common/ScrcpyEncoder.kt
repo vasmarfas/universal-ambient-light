@@ -257,7 +257,7 @@ class ScrcpyEncoder(
             Log.i(TAG, "scrcpy-server version: ${version ?: "unknown (v1.x assumed)"}")
 
             // ── Подключаемся по ADB ───────────────────────────────────────
-            dadb = AlternativeCapture.openScrcpyAdb(mContext, mAdbPort)
+            dadb = AlternativeCapture.openAdb(mContext, mAdbPort)
             mCurrentDadb = dadb
             Log.i(TAG, "ADB connected")
 

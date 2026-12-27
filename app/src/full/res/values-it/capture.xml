@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="error_mtk_adb_capture">Impossibile avviare l\'acquisizione MTK tramite ADB. Consenti il debug sul televisore. Alcune versioni del firmware richiedono i permessi di root. %1$s</string>
+    <string name="error_mtk_capture_stopped">L\'acquisizione hardware MTK si è interrotta. %1$s</string>
+</resources>

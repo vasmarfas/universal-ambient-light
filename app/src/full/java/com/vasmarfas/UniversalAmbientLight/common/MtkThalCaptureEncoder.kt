@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
@@ -11,6 +12,7 @@ import android.widget.Toast
 import com.vasmarfas.UniversalAmbientLight.R
 import com.vasmarfas.UniversalAmbientLight.common.network.HyperionThread
 import com.vasmarfas.UniversalAmbientLight.common.util.AppOptions
+import com.vasmarfas.UniversalAmbientLight.common.util.BorderProcessor
 import com.vasmarfas.UniversalAmbientLight.common.util.ColorProcessor
 import com.vasmarfas.UniversalAmbientLight.common.util.FrameFader
 import java.io.File
@@ -34,7 +36,7 @@ import kotlin.math.roundToInt
  *     плавно гаснет и загорается снова, когда захват вернётся.
  *
  * Бинарник запускается от root через su, подгружает библиотеку вендора и пишет записи в
- * stdout; формат — в [MtkCaptureStreamReader]. Если su нет, вариант AIDL запускается от
+ * stdout в формате [MtkCaptureStreamReader]. Если su нет, вариант AIDL запускается от
  * имени shell через собственный ADB телевизора ([MtkAdbCaptureProcess]): на части прошивок
  * merak (TCL C7K, Android 14) политика SELinux разрешает shell вызывать ICapture.
  */
@@ -52,17 +54,29 @@ class MtkThalCaptureEncoder(
     @Volatile
     private var mCapturing = false
 
+    @Volatile
     private var mThread: HandlerThread? = null
     private var mHandler: Handler? = null
 
     @Volatile
     private var mProcess: java.lang.Process? = null
 
+    private val mMainHandler = Handler(Looper.getMainLooper())
+    private val mStartupTimeout = Runnable {
+        synchronized(this) {
+            if (mRunning && !mCapturing) {
+                fail(mContext.getString(R.string.adb_action_timeout))
+                mThread?.interrupt()
+                mProcess?.destroy()
+            }
+        }
+    }
+
     private var mCaptureWidth = 0
     private var mCaptureHeight = 0
     private var mVariant = MtkFirmwareVariant.NONE
 
-    private val mBorderCropper = com.vasmarfas.UniversalAmbientLight.common.util.BorderProcessor()
+    private val mBorderCropper = BorderProcessor()
 
     // Угасание при защищённом источнике. Кадры из трубы и тики таймера идут из разных
     // потоков, поэтому всё, что трогает mFader и отправку кадров, — под mFadeLock.
@@ -82,7 +96,7 @@ class MtkThalCaptureEncoder(
         val handler = Handler(thread.looper)
         mHandler = handler
         mRunning = true
-        mCapturing = true
+        mCapturing = false
         handler.post { startCaptureOnWorker() }
     }
 
@@ -149,34 +163,45 @@ class MtkThalCaptureEncoder(
         }
     }
 
+    @Synchronized
+    private fun fail(message: String) {
+        if (!mRunning) return
+        mMainHandler.removeCallbacks(mStartupTimeout)
+        mRunning = false
+        mCapturing = false
+        resetFade()
+        mListener.sendStatus(false)
+        onFatalError?.invoke(message)
+    }
+
     private fun startCaptureOnWorker() {
-        // Обычно вариант уже известен по проверке доступности; если нет — узнаём здесь,
-        // на рабочем потоке, где блокирующий вызов su допустим.
-        mVariant = firmwareVariantBlocking()
+        val worker = Thread.currentThread()
+        val firmware = firmwareVariantBlocking()
+        if (!mRunning || worker !== mThread) return
+        mVariant = firmware.variant
         if (mVariant == MtkFirmwareVariant.NONE) {
-            mCapturing = false
-            mRunning = false
-            onFatalError?.invoke("MTK THAL Capture: not supported on this firmware")
+            fail(mContext.getString(R.string.error_screen_recording_not_available))
             return
         }
         calculateCaptureDimensions()
 
         val binary = extractBinary()
+        if (!mRunning || worker !== mThread) return
         if (binary == null) {
-            mCapturing = false
-            mRunning = false
-            onFatalError?.invoke("MTK THAL Capture: binary not found")
+            fail(mContext.getString(R.string.error_mtk_capture_stopped, binaryName()))
             return
         }
 
-        // AIDL-бинарнику буфер выделяет сама библиотека вендора, права на dma_heap не нужны
         if (mVariant == MtkFirmwareVariant.LEGACY_HIDL) grantDmaHeapAccess()
 
         val fps = max(1, mOptions.frameRate)
-        val overAdb = sUseAdb
-
-        try {
-            mProcess = if (overAdb) {
+        val overAdb = firmware.overAdb
+        if (overAdb) synchronized(this) {
+            if (!mRunning || worker !== mThread) return
+            mMainHandler.postDelayed(mStartupTimeout, STARTUP_TIMEOUT_MS)
+        }
+        val process = try {
+            if (overAdb) {
                 MtkAdbCaptureProcess.start(
                     mContext, mAdbPort, binary, mCaptureWidth, mCaptureHeight, fps
                 )
@@ -189,36 +214,24 @@ class MtkThalCaptureEncoder(
                     )
                 )
             }
-            Log.i(
-                TAG,
-                "Started capture: ${mCaptureWidth}x${mCaptureHeight} @ ${fps}fps" +
-                        if (overAdb) " over ADB" else ""
-            )
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to start capture process", e)
-            // Остановка во время подключения к ADB — не ошибка
-            val stopped = !mRunning
-            mCapturing = false
-            mRunning = false
-            if (!stopped) {
-                onFatalError?.invoke(
-                    if (overAdb) mContext.getString(R.string.error_mtk_adb_capture, e.message ?: "?")
-                    else "MTK THAL Capture: failed to start process"
-                )
+            // Отказ su, ошибка транспорта или копирования через ADB.
+            if (mRunning && worker === mThread) {
+                Log.e(TAG, "Failed to start capture process", e)
+                val message = if (overAdb) R.string.error_mtk_adb_capture else R.string.error_mtk_capture_stopped
+                fail(mContext.getString(message, e.message ?: e.javaClass.simpleName))
             }
             return
         }
 
-        if (!mRunning) {
-            // stopRecording сработал раньше, чем запустился процесс.
-            try {
-                mProcess?.destroy()
-            } catch (_: Exception) {
-                // Гонка со stopRecording: процесс мог быть уже убит там.
+        synchronized(this) {
+            if (!mRunning || worker !== mThread) {
+                process.destroy()
+                return
             }
-            mProcess = null
-            return
+            mProcess = process
         }
+        Log.i(TAG, "Starting capture at $fps fps, ADB=$overAdb")
         readFrameLoop()
     }
 
@@ -254,7 +267,7 @@ class MtkThalCaptureEncoder(
         private const val THAL_DISPLAY_LIB_PATH = "/vendor/lib/libthal_display.so"
         private const val LEGACY_CAPTURE_WIDTH = 426
         private const val DEFAULT_QUALITY = 128
-        // Пределы AIDL-бинарника — 16x9..640x360; пункты качества выше 512 погашены
+        // AIDL принимает только чётные размеры в пределах 16x9..640x360.
         internal const val MAX_OUTPUT_WIDTH = 512
         private const val MIN_OUTPUT_WIDTH = 16
         private const val MIN_OUTPUT_HEIGHT = 10
@@ -262,6 +275,11 @@ class MtkThalCaptureEncoder(
         private const val FADE_TICK_MS = 33L
         private const val AVAILABILITY_CHECK_TIMEOUT_SEC = 3L
         private const val CHMOD_TIMEOUT_SEC = 2L
+        private const val STARTUP_TIMEOUT_MS = 35_000L
+
+        internal fun confirmsCapture(record: MtkCaptureStreamReader.Record): Boolean =
+            record is MtkCaptureStreamReader.Record.Frame ||
+                record is MtkCaptureStreamReader.Record.Status && record.code == MtkCaptureStreamReader.STATUS_SECURE
 
         private const val PROBE_LEGACY = "LEGACY"
         private const val PROBE_AIDL = "AIDL"
@@ -271,13 +289,6 @@ class MtkThalCaptureEncoder(
             "test -f $THAL_LIB_PATH && test -e $DMA_HEAP_PATH && echo $PROBE_LEGACY; " +
                 "test -f $THAL_DISPLAY_LIB_PATH && echo $PROBE_AIDL; true"
 
-        /**
-         * Размер кадра, который просим у бинарника (чётный).
-         *   - LEGACY: DIP снимает весь экран в 1920x1080, уменьшает уже сервер; для выборки
-         *     цветов хватает 240p, качество из настроек не учитывается;
-         *   - AIDL: уменьшает сам DIP, качество захвата — ширина кадра, не больше
-         *     [MAX_OUTPUT_WIDTH], как у [MtkMicapCaptureEncoder].
-         */
         internal fun computeCaptureSize(
             variant: MtkFirmwareVariant,
             screenWidth: Int,
@@ -302,25 +313,23 @@ class MtkThalCaptureEncoder(
             return even(width) to even(height)
         }
 
-        @Volatile
-        private var sCachedVariant: MtkFirmwareVariant? = null
-        private val sCheckInProgress = AtomicBoolean(false)
+        private data class Firmware(val variant: MtkFirmwareVariant, val overAdb: Boolean = false)
 
-        /** su не сработал, но прошивка с AIDL-захватом: бинарник запускаем через ADB. */
         @Volatile
-        private var sUseAdb = false
+        private var sFirmware: Firmware? = null
+        private val sCheckInProgress = AtomicBoolean(false)
 
         /**
          * Никогда не блокирует вызывающий поток. Первый вызов запускает проверку `su` в
          * фоновом потоке и возвращает false; последующие отдают уже готовый результат.
          */
         fun isAvailable(): Boolean {
-            sCachedVariant?.let { return it != MtkFirmwareVariant.NONE }
+            sFirmware?.let { return it.variant != MtkFirmwareVariant.NONE }
             // Первый вызывающий запускает фоновую проверку, остальные до её конца видят false.
             if (sCheckInProgress.compareAndSet(false, true)) {
                 Thread {
                     try {
-                        sCachedVariant = probeVariantBlocking()
+                        firmwareVariantBlocking()
                     } finally {
                         sCheckInProgress.set(false)
                     }
@@ -334,23 +343,19 @@ class MtkThalCaptureEncoder(
 
         fun isAvailable(context: Context): Boolean = isAvailable()
 
-        /** Вариант прошивки; при пустом кэше проверяет сам, поэтому только не с главного потока. */
-        private fun firmwareVariantBlocking(): MtkFirmwareVariant =
-            sCachedVariant ?: probeVariantBlocking().also { sCachedVariant = it }
-
-        /**
-         * Разбор вывода [PROBE_COMMAND]. Если подходят оба варианта, выбирается старый:
-         * этот путь проверен на своих прошивках, и поведение на них не меняется.
-         */
-        private fun probeVariantBlocking(): MtkFirmwareVariant {
+        // Сервис и экран настроек могут одновременно запросить проверку su.
+        @Synchronized
+        private fun firmwareVariantBlocking(): Firmware {
+            sFirmware?.let { return it }
             val variant = probeWithSu()
-            if (variant != MtkFirmwareVariant.NONE) return variant
-            // Библиотека видна приложению и без root. Пускает ли прошивка shell к ICapture,
-            // выяснится при запуске: отказ придёт как ошибка захвата.
-            if (!File(THAL_DISPLAY_LIB_PATH).exists()) return MtkFirmwareVariant.NONE
-            Log.i(TAG, "No root, AIDL capture will be started over ADB")
-            sUseAdb = true
-            return MtkFirmwareVariant.AIDL
+            val firmware = if (variant == MtkFirmwareVariant.NONE && File(THAL_DISPLAY_LIB_PATH).exists()) {
+                // Наличие библиотеки не гарантирует, что прошивка разрешит shell вызвать ICapture.
+                Firmware(MtkFirmwareVariant.AIDL, overAdb = true)
+            } else {
+                Firmware(variant)
+            }
+            sFirmware = firmware
+            return firmware
         }
 
         private fun probeWithSu(): MtkFirmwareVariant {
@@ -382,7 +387,7 @@ class MtkThalCaptureEncoder(
     private fun readFrameLoop() {
         val process = mProcess ?: return
         val reader = MtkCaptureStreamReader(process.inputStream)
-        var started = false
+        var detail = ""
 
         // stderr вычитываем параллельно: разговорчивый бинарник иначе забил бы буфер
         // трубы (64 КБ) и завис на записи — захват встал бы без единой строки в логе
@@ -399,11 +404,21 @@ class MtkThalCaptureEncoder(
         try {
             loop@ while (mRunning) {
                 val record = reader.next()
-                started = true
+                if (!mRunning || mProcess !== process) break
+                if (!mCapturing && confirmsCapture(record)) {
+                    synchronized(this) {
+                        if (mRunning && mProcess === process) {
+                            mMainHandler.removeCallbacks(mStartupTimeout)
+                            mCapturing = true
+                            mListener.sendStatus(true)
+                        }
+                    }
+                }
                 when (record) {
                     is MtkCaptureStreamReader.Record.Header -> onHeader(record.flags)
                     is MtkCaptureStreamReader.Record.Status -> onStatus(record.code)
                     is MtkCaptureStreamReader.Record.Invalid -> {
+                        detail = "RGB ${record.width}x${record.height}"
                         Log.e(TAG, "Invalid frame dimensions: ${record.width}x${record.height}")
                         break@loop
                     }
@@ -413,31 +428,40 @@ class MtkThalCaptureEncoder(
                     }
                 }
             }
-        } catch (e: IOException) {
-            // Причины сбоя процесс печатает в stderr — их уже вывел поток mtk-thal-stderr
-            if (mRunning) Log.e(TAG, "Read error", e)
         } catch (e: Exception) {
-            if (mRunning) Log.e(TAG, "Unexpected error", e)
+            // Включает ошибки чтения из dadb и обработки кадра в рабочем потоке.
+            if (mRunning && mProcess === process) {
+                Log.e(TAG, "Capture stream ended", e)
+                detail = e.message.orEmpty()
+            }
+        } finally {
+            process.destroy()
         }
 
-        // Цикл закончился: процесс либо умер сам, либо его убил stopInternal. Останки
-        // подчищаем здесь, иначе mProcess != null навсегда блокировал бы
-        // restartCaptureOnWorker, а mRunning=true — resumeRecording, и после сбоя
-        // бинарника захват не оживал бы до перезапуска сервиса.
-        try {
-            process.destroy()
-        } catch (_: Exception) {
+        if (mProcess !== process) return
+        mProcess = null
+        if (!mRunning) return
+        if (mCapturing) {
+            val power = mContext.getSystemService(PowerManager::class.java)
+            if (power?.isInteractive == false) {
+                // Во сне HAL может прекратить выдачу кадров. Сервис возобновит
+                // захват по SCREEN_ON, если он ещё не пришёл за время остановки.
+                resetFade()
+                mRunning = false
+                mCapturing = false
+                val worker = Thread.currentThread()
+                mMainHandler.post {
+                    if (worker === mThread && power.isInteractive) resumeRecording()
+                }
+                return
+            }
         }
-        if (mProcess === process) mProcess = null
-        // Без root отказ прошивки виден только так: сервер вышел, не прислав заголовка
-        val refused = mRunning && !started && process is MtkAdbCaptureProcess
-        mCapturing = false
-        mRunning = false
-        if (refused) {
-            onFatalError?.invoke(
-                mContext.getString(R.string.error_mtk_adb_capture, "the capture server did not start")
-            )
+        val message = if (!mCapturing && process is MtkAdbCaptureProcess) {
+            R.string.error_mtk_adb_capture
+        } else {
+            R.string.error_mtk_capture_stopped
         }
+        fail(mContext.getString(message, detail).trim())
     }
 
     private fun onHeader(flags: Int) {
@@ -458,8 +482,9 @@ class MtkThalCaptureEncoder(
             Log.w(TAG, "Unknown capture status $code, ignored")
             return
         }
-        Log.i(TAG, "Source is secure, fading out")
         synchronized(mFadeLock) {
+            if (mFader.isFadingOrDark()) return
+            Log.i(TAG, "Source is secure, fading out")
             mFader.fadeOut(SystemClock.uptimeMillis())
             startFadeTimerLocked()
         }
@@ -526,12 +551,12 @@ class MtkThalCaptureEncoder(
 
     override fun clearLights() {
         resetFade()
-        Thread {
+        Thread({
             repeat(CLEAR_FRAMES) {
                 Thread.sleep(CLEAR_DELAY_MS)
                 mListener.clear()
             }
-        }.start()
+        }, "mtk-thal-clear").start()
     }
 
     override fun stopRecording() {
@@ -548,7 +573,7 @@ class MtkThalCaptureEncoder(
             mHandler = handler
         }
         mRunning = true
-        mCapturing = true
+        mCapturing = false
         handler.post { restartCaptureOnWorker() }
     }
 
@@ -557,8 +582,11 @@ class MtkThalCaptureEncoder(
         // Аппаратный захват сам разбирается с ориентацией на уровне конвейера
     }
 
+    @Synchronized
     private fun stopInternal(disconnect: Boolean) {
+        mMainHandler.removeCallbacks(mStartupTimeout)
         mRunning = false
+        if (mProcess == null && sFirmware?.overAdb == true) mThread?.interrupt()
         mCapturing = false
         resetFade()
 
@@ -581,13 +609,13 @@ class MtkThalCaptureEncoder(
         mHandler = null
 
         if (disconnect) {
-            Thread {
+            Thread({
                 repeat(CLEAR_FRAMES) {
                     Thread.sleep(CLEAR_DELAY_MS)
                     mListener.clear()
                 }
                 mListener.disconnect()
-            }.start()
+            }, "mtk-thal-stop").start()
         } else {
             clearLights()
         }

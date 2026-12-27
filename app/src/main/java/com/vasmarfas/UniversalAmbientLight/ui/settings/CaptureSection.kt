@@ -165,7 +165,7 @@ internal fun ColumnScope.CaptureSection(prefs: Preferences, state: SettingsScree
                 }
             )
 
-            if (state.captureMethod in listOf("adb_local", "adb_stream", "scrcpy")) {
+            if (state.captureMethod in AlternativeCapture.adbMethods) {
                 EditTextPreference(
                     prefs = prefs,
                     keyRes = R.string.pref_key_adb_port,

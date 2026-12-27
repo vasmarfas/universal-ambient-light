@@ -1362,10 +1362,14 @@ class ScreenGrabberService : Service() {
         val prefs = Preferences(this)
         val options = buildAppOptions(prefs)
 
+        mStartInProgress = true
+        val gate = newGate()
         val encoder = AlternativeCapture.create(
-            applicationContext, method, newGate(), metrics.widthPixels, metrics.heightPixels, options
+            applicationContext, method, gate, metrics.widthPixels, metrics.heightPixels, options
         ) { error ->
             mHandler?.post {
+                // Пока ошибка ждала в очереди, смена качества могла заменить энкодер.
+                if (mGate !== gate) return@post
                 mStartError = error
                 haltStartup()
             }

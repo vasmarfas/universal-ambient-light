@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="error_mtk_adb_capture">Nepodařilo se spustit snímání obrazovky pomocí MTK přes ADB. Povolte ladění na televizoru. Některé verze firmwaru vyžadují přístup root. %1$s</string>
+    <string name="error_mtk_capture_stopped">Hardwarové snímání obrazovky pomocí MTK se zastavilo. %1$s</string>
+</resources>

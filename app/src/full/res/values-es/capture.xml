@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="error_mtk_adb_capture">No se pudo iniciar la captura MTK mediante ADB. Permite la depuración en el televisor. Algunas versiones del firmware requieren acceso root. %1$s</string>
+    <string name="error_mtk_capture_stopped">Se detuvo la captura por hardware de MTK. %1$s</string>
+</resources>

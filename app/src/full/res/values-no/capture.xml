@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="error_mtk_adb_capture">Kunne ikke starte skjermopptak med MTK via ADB. Tillat feilsøking på TV-en. Noen fastvareversjoner krever root-tilgang. %1$s</string>
+    <string name="error_mtk_capture_stopped">Skjermopptaket med MTK-maskinvare har stoppet. %1$s</string>
+</resources>

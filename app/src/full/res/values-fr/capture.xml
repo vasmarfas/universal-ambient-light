@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="error_mtk_adb_capture">Impossible de démarrer la capture MTK via ADB. Autorisez le débogage sur le téléviseur. Certaines versions du micrologiciel nécessitent un accès root. %1$s</string>
+    <string name="error_mtk_capture_stopped">La capture matérielle MTK s\'est arrêtée. %1$s</string>
+</resources>
