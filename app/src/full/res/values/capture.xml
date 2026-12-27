@@ -8,7 +8,7 @@
     <item>Screencap (Root)</item>
     <item>ADB (Screenshot, ~200ms)</item>
     <item>Accessibility (Android 11+)</item>
-    <item>MTK Hardware Capture (Root)</item>
+    <item>MTK Hardware Capture (Root / ADB)</item>
     <item>MStar VSS Hardware Capture (Root)</item>
     <item>MStar MI_CAP Hardware Capture (Root)</item>
   </string-array>
@@ -30,4 +30,5 @@
   <string name="adb_grant_failed">Could not grant permissions: %1$s</string>
     <string name="error_mstar_capture_stopped">MStar hardware capture stopped: %1$s</string>
     <string name="error_micap_root_required">MI_CAP hardware capture needs root. Grant su to the app, or run ADB as root on the TV (adb tcpip 5555 on a rooted adbd). Details: %1$s</string>
+    <string name="error_mtk_adb_capture">MTK hardware capture could not start over ADB. Turn on USB or network debugging and allow this app on the TV; some firmwares allow this capture only with root. Details: %1$s</string>
 </resources>
