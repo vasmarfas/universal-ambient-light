@@ -50,7 +50,10 @@ internal object AlternativeCapture {
         "mstar_vss_capture" to { _, _ -> MStarVssCaptureEncoder.isAvailable() },
         "mtk_thal_capture" to { _, _ -> MtkThalCaptureEncoder.isAvailable() },
     )
-    val qualityLimits = mapOf("mtk_micap_capture" to MtkMicapCaptureEncoder.MAX_OUTPUT_WIDTH)
+    val qualityLimits = mapOf(
+        "mtk_micap_capture" to MtkMicapCaptureEncoder.MAX_OUTPUT_WIDTH,
+        "mtk_thal_capture" to MtkThalCaptureEncoder.MAX_OUTPUT_WIDTH,
+    )
 
     fun available(method: String): Boolean = method !in hardwareChecks
 }

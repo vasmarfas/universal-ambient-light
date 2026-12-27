@@ -87,20 +87,10 @@ class MtkThalCaptureEncoder(
     }
 
     private fun calculateCaptureDimensions() {
-        // Нулевые метрики (часть прошивок на старте) заменяем на 16:9.
-        val aspectRatio = if (mScreenWidth > 0 && mScreenHeight > 0) {
-            mScreenWidth.toFloat() / mScreenHeight.toFloat()
-        } else {
-            16f / 9f
-        }
-        // LEGACY: DIP снимает весь экран в 1920x1080, уменьшает уже сервер; для выборки
-        // цветов хватает 240p. AIDL: уменьшает сам DIP, поэтому просим сразу маленький кадр.
-        mCaptureWidth = if (mVariant == MtkFirmwareVariant.AIDL) AIDL_CAPTURE_WIDTH else 426
-        mCaptureHeight = (mCaptureWidth / aspectRatio).roundToInt()
-        // Приводим к чётному
-        mCaptureWidth = (mCaptureWidth + 1) and 0x7FFFFFFE.toInt()
-        mCaptureHeight = (mCaptureHeight + 1) and 0x7FFFFFFE.toInt()
-
+        val (width, height) =
+            computeCaptureSize(mVariant, mScreenWidth, mScreenHeight, mOptions.captureQuality)
+        mCaptureWidth = width
+        mCaptureHeight = height
         Log.i(TAG, "Capture dimensions: ${mCaptureWidth}x${mCaptureHeight} ($mVariant)")
     }
 
@@ -262,7 +252,13 @@ class MtkThalCaptureEncoder(
         private const val DMA_HEAP_PATH = "/dev/dma_heap/mtk_dip_capture_uncached"
         private const val THAL_LIB_PATH = "/vendor/lib/libthal_capture.so"
         private const val THAL_DISPLAY_LIB_PATH = "/vendor/lib/libthal_display.so"
-        private const val AIDL_CAPTURE_WIDTH = 128
+        private const val LEGACY_CAPTURE_WIDTH = 426
+        private const val DEFAULT_QUALITY = 128
+        // Пределы AIDL-бинарника — 16x9..640x360; пункты качества выше 512 погашены
+        internal const val MAX_OUTPUT_WIDTH = 512
+        private const val MIN_OUTPUT_WIDTH = 16
+        private const val MIN_OUTPUT_HEIGHT = 10
+        private const val MAX_OUTPUT_HEIGHT = 360
         private const val FADE_TICK_MS = 33L
         private const val AVAILABILITY_CHECK_TIMEOUT_SEC = 3L
         private const val CHMOD_TIMEOUT_SEC = 2L
@@ -274,6 +270,37 @@ class MtkThalCaptureEncoder(
         private const val PROBE_COMMAND =
             "test -f $THAL_LIB_PATH && test -e $DMA_HEAP_PATH && echo $PROBE_LEGACY; " +
                 "test -f $THAL_DISPLAY_LIB_PATH && echo $PROBE_AIDL; true"
+
+        /**
+         * Размер кадра, который просим у бинарника (чётный).
+         *   - LEGACY: DIP снимает весь экран в 1920x1080, уменьшает уже сервер; для выборки
+         *     цветов хватает 240p, качество из настроек не учитывается;
+         *   - AIDL: уменьшает сам DIP, качество захвата — ширина кадра, не больше
+         *     [MAX_OUTPUT_WIDTH], как у [MtkMicapCaptureEncoder].
+         */
+        internal fun computeCaptureSize(
+            variant: MtkFirmwareVariant,
+            screenWidth: Int,
+            screenHeight: Int,
+            captureQuality: Int,
+        ): Pair<Int, Int> {
+            // Нулевые метрики (часть прошивок на старте) заменяем на 16:9.
+            val aspectRatio = if (screenWidth > 0 && screenHeight > 0) {
+                screenWidth.toFloat() / screenHeight.toFloat()
+            } else {
+                16f / 9f
+            }
+            fun even(value: Int) = (value + 1) and 0x7FFFFFFE
+            if (variant != MtkFirmwareVariant.AIDL) {
+                return even(LEGACY_CAPTURE_WIDTH) to
+                    even((LEGACY_CAPTURE_WIDTH / aspectRatio).roundToInt())
+            }
+            val quality = if (captureQuality > 0) captureQuality else DEFAULT_QUALITY
+            val width = quality.coerceIn(MIN_OUTPUT_WIDTH, MAX_OUTPUT_WIDTH)
+            val height = (width / aspectRatio).roundToInt()
+                .coerceIn(MIN_OUTPUT_HEIGHT, MAX_OUTPUT_HEIGHT)
+            return even(width) to even(height)
+        }
 
         @Volatile
         private var sCachedVariant: MtkFirmwareVariant? = null
