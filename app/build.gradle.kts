@@ -31,6 +31,21 @@ fun getVersionCodeFrom(name: String, build: Int): Int {
 
 val appVersionCode = getVersionCodeFrom(appVersionName, buildNumber)
 
+abstract class LicenseAssets : Sync() {
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+}
+
+androidComponents.onVariants { variant ->
+    val licenses = tasks.register<LicenseAssets>("${variant.name}LicenseAssets") {
+        from(rootDir) {
+            include("LICENSE.txt", "PROJECT.txt", "THIRD_PARTY_LICENSES.md", "licensing/legacy/LICENSE.txt", "licensing/third-party/*.txt")
+        }
+        into(output)
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(licenses, LicenseAssets::output)
+}
+
 android {
     namespace = "com.vasmarfas.UniversalAmbientLight"
     compileSdk = 37
@@ -138,10 +153,13 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.flatbuffers.java)
     implementation(libs.dadb)
-    implementation(libs.libadb.android)
+    implementation(libs.libadb.android) {
+        exclude(group = "com.github.MuntashirAkon.spake2-java", module = "spake2-android")
+        exclude(group = "com.github.MuntashirAkon.spake2-java", module = "spake2-java")
+    }
     implementation(libs.conscrypt.android)
     implementation(libs.bctls)
-    implementation(libs.sun.security.android)
+    implementation(libs.bcprov)
     implementation(libs.usb.serial)
 
     // Compose

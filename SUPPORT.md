@@ -1,6 +1,6 @@
 # Support the Project
 
-Universal Ambient Light is free and stays free. If you want to help it along, here is how.
+Here are a few ways to support Universal Ambient Light.
 
 ## Donations
 

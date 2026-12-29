@@ -34,23 +34,31 @@ Parts of the source code come from the following projects:
    - License: **MIT**  
    - Copyright: Copyright (c) 2014-2026 Hyperion Project
 
-## Direct Third-Party Dependencies (Gradle)
+## Third-Party Dependencies (Gradle)
 
-The project also uses direct library dependencies from Maven/Google repositories:
+The project also uses library dependencies from Maven/Google repositories:
 
 - `dev.mobile:dadb` — Apache-2.0  
-- `com.github.mik3y:usb-serial-for-android` — MIT  
-- `org.bouncycastle:bctls-jdk15to18` — MIT (Bouncy Castle License)  
+- `com.github.mik3y:usb-serial-for-android` ([MIT](https://github.com/mik3y/usb-serial-for-android/blob/3.11.0/LICENSE.txt))
+  - Copyright (c) 2011-2013 Google Inc.
+  - Copyright (c) 2013 Mike Wakerly
+- Bouncy Castle 1.81 (bcprov, bctls, bcutil), [MIT](licensing/third-party/license_mit_bouncy_castle.txt)
+- Conscrypt 2.6.1, [Apache-2.0](https://github.com/google/conscrypt)
 - `com.google.flatbuffers:flatbuffers-java` — Apache-2.0  
 - `com.google.zxing:core` — Apache-2.0  
-- AndroidX libraries (AppCompat, Core KTX, Preference, Leanback, CameraX, Compose, Navigation, etc.) — Apache-2.0  
-- Kotlin runtime/tooling — Apache-2.0  
-- Google Play Core / Review libraries — Apache-2.0  
-- Firebase SDK libraries used in this project — Apache-2.0
+- [OkHttp 4.12.0](https://github.com/square/okhttp) and [AndroidX DataStore 1.1.7](https://developer.android.com/jetpack/androidx/releases/datastore), Apache-2.0 in both full and playstore.
+- AndroidX and Kotlin, Apache-2.0. CameraX core also lists BSD-3-Clause.
+- [Google Play libraries](https://developer.android.com/guide/playcore) use the Play Core SDK terms in each AAR's LICENSE file.
+- [Firebase](https://firebase.google.com/terms) and Google Play services retain their respective SDK and component terms.
+- Transitive dependencies include [Checker Framework qualifiers](licensing/third-party/license_mit_checker_qual.txt) and [protobuf-javalite](licensing/third-party/license_protobuf.txt).
 
 For exact versions, see:
 - `app/build.gradle.kts`
 - `gradle/libs.versions.toml`
+
+## Wireless ADB
+
+- [libadb-android 3.1.1](https://github.com/MuntashirAkon/libadb-android/tree/3.1.1) is used under the Apache-2.0 option. See the [BSD and MIT notices](licensing/third-party/license_libadb_notices.txt).
 
 ## License Texts
 
@@ -256,4 +264,3 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
-

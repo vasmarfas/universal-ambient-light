@@ -510,8 +510,22 @@ Workarounds:
 
 
 ## License
-See [LICENSE.txt](LICENSE.txt)
+
+Copyright (c) 2026 vasmarfas. [Official repository](https://github.com/vasmarfas/universal-ambient-light).
+
+The [vasmarfas Personal Use License 1.0](LICENSE.txt) lets you build, modify and use your own copy for free for personal, noncommercial purposes.
+Get prior written permission to distribute code or builds, publish or promote an independent fork, port, rebranded version or rewrite, or use the software commercially.
+Only the maintainer may submit the app to stores. Official builds are for personal, noncommercial use unless separate terms apply.
+Requests for exceptions are welcome. For attributed noncommercial reuse or commercial licensing, [open an issue](https://github.com/vasmarfas/universal-ambient-light/issues) or email [admin@vasmarfas.com](mailto:admin@vasmarfas.com).
+
+Earlier contributions keep their [original terms](licensing/legacy/LICENSE.txt). The title of that copy was corrected without changing the terms.
+See [third-party licenses](THIRD_PARTY_LICENSES.md) and the [separate permission for syncbox-no-hdmi](licensing/permissions/syncbox-no-hdmi.md).
 
 ## Contributing
-Contributions are welcome! Please feel free to submit Pull Requests or Report Issues.
+
+Pull requests are welcome. Authors of accepted changes are credited in the project history and [contributor list](https://github.com/vasmarfas/universal-ambient-light/graphs/contributors).
+You may fork this repository to prepare a change.
+Read section 5 of [LICENSE.txt](LICENSE.txt) before submitting a patch or PR. By submitting it for inclusion, you agree to those terms.
+Check the box in the PR template to record your agreement. For a patch in an issue, identify the code and explicitly confirm that you submit it under section 5.
+You retain authorship and allow the maintainer to modify, distribute, sublicense and use your contribution commercially.
 

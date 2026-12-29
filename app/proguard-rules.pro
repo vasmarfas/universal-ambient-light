@@ -27,14 +27,9 @@
 # перестаёт работать в release. Исходники открыты, скрывать в байткоде нечего.
 -dontobfuscate
 
-# dadb, libadb-android и sun-security-android не несут собственных consumer-правил (в отличие
-# от usb-serial-for-android и conscrypt-android, у тех proguard.txt уже в самом AAR) и разбирают
-# протокол ADB/крипто через собственные внутренние классы — сузить до конкретных точек входа
-# без глубокого рантайм-тестирования всех ADB-путей рискованно, поэтому просто не трогаем эти
-# пакеты, как и сам conscrypt делает для себя.
+# dadb и libadb-android не поставляют собственные правила R8.
 -keep class dadb.** { *; }
 -keep class io.github.muntashirakon.adb.** { *; }
--keep class android.sun.** { *; }
 
 # UsbPermissionGranterCli запускается из-под root отдельным процессом по полному имени
 # класса: CLASSPATH=<apk> app_process ... (см. UsbRootPermissionHelper.grantSingleDevice).

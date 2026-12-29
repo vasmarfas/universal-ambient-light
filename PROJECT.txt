@@ -1,0 +1,3 @@
+Universal Ambient Light
+https://github.com/vasmarfas/universal-ambient-light
+Copyright (c) 2026 vasmarfas
