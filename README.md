@@ -48,7 +48,7 @@ on both phones and Android TV.
 | | E1.31 (sACN) | start universe, LEDs per universe, unicast or multicast |
 | | Art-Net | ArtDmx, start universe, LEDs per universe |
 | | tpm2.net | packets of up to 490 LEDs, port 65506 |
-| | UDP raw | bare RGB in one datagram, up to 490 LEDs |
+| | UDP raw | bare RGB in one datagram, up to 490 LEDs. [LSC Sync Box with custom firmware](#lsc-smart-connect-hdmi-sync-box-3225765) |
 | | Open Pixel Control | FadeCandy / fcserver over TCP |
 | Strip over USB | Adalight and USB kits | Ada, LightBerry APA102, AWA (HyperSerial), tpm2, Skydimo, SEDU, KarateLight, AtmoLight, SP616E |
 | Smart lights | Philips Hue | through the bridge, paired with its button; an entertainment area gets a stream up to 25 times per second |
@@ -304,6 +304,17 @@ all current settings with the ones from the file.
 - tpm2.net splits the frame into numbered packets, the size is set in LEDs per packet.
 - UDP raw has no header at all, so the whole strip must fit into one datagram (490 LEDs).
 - OPC keeps a TCP connection to port `7890`; channel 0 addresses every channel of the server.
+
+#### LSC Smart Connect HDMI Sync Box 3225765
+
+This setup uses [Gr3c0IT's syncbox-no-hdmi firmware](https://github.com/Gr3c0IT/syncbox-no-hdmi).
+UAL sends colors directly to the box over Wi-Fi. Stock firmware is untested.
+
+- Select **UDP raw**, enter the box's IP address, set port `5568` and color order `BRG`.
+- Set **28 LEDs** (7 left, 14 top, 7 right, 0 bottom) and turn off smoothing.
+
+[Gr3c0IT tested UAL 2.7.0](https://github.com/vasmarfas/universal-ambient-light/issues/83#issuecomment-8202410706)
+on a TCL 55C7K with YouTube and an Xbox over HDMI using MTK capture over ADB without root.
 
 #### Philips Hue
 - Pick the bridge in the device search or enter its address, then press the round button on
